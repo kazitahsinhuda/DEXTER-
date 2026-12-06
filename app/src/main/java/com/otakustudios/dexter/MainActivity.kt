@@ -237,14 +237,16 @@ class MainActivity : Activity() {
     }
 
     private fun renderFiles() {
-        content.addView(label("Project files", 22f, textColor, true))
-        content.addView(label("Choose the source files Dexter may inspect and propose edits for. Nothing outside this list is changed.", 13f, muted))
-        content.addView(space(10))
-        content.addView(action("+  Add project folder", true) { openFolder() })
-        content.addView(action("Add individual files", false) { openFiles() })
-        content.addView(space(8))
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        list.addView(label("Project files", 22f, textColor, true))
+        list.addView(label("Choose the source files Dexter may inspect and propose edits for. Nothing outside this list is changed.", 13f, muted))
+        list.addView(space(10))
+        list.addView(action("+  Add project folder", true) { openFolder() })
+        list.addView(action("Add individual files", false) { openFiles() })
+        list.addView(space(8))
         if (projectFiles.isEmpty()) {
-            content.addView(infoCard("No files selected", "Tap Add files. Choose source files from your phone or cloud drive."))
+            list.addView(infoCard("No files selected", "Tap Add files. Choose source files from your phone or cloud drive."))
         } else {
             projectFiles.forEach { (name, file) ->
                 val card = LinearLayout(this).apply {
@@ -254,13 +256,15 @@ class MainActivity : Activity() {
                 val info = label(name + "\n" + file.source.length + " characters", 13f, textColor)
                 card.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
                 card.addView(action("×", false) { projectFiles.remove(name); render() })
-                content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+                list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
             }
-            content.addView(label(projectFiles.size.toString() + " file(s) ready", 12f, green))
-            content.addView(action("Inspect selected files", false) { runInspect() })
+            list.addView(label(projectFiles.size.toString() + " file(s) ready", 12f, green))
+            list.addView(action("Inspect selected files", false) { runInspect() })
         }
-        content.addView(space(12))
-        content.addView(infoCard("Safety", "Dexter can only propose edits to selected files. Before applying, it checks that the files have not changed since the proposal was created."))
+        list.addView(space(12))
+        list.addView(infoCard("Safety", "Dexter can only propose edits to selected files. Before applying, it checks that the files have not changed since the proposal was created."))
+        scroll.addView(list)
+        content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
     private fun showPlusMenu(anchor: View) {
