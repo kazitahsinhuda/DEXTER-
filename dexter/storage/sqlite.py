@@ -82,3 +82,12 @@ class ConversationStore:
                 (proposal_id,),
             ).fetchone()
         return json.loads(row[0]) if row else None
+
+
+    def update_proposal(self, proposal_id: str, changes: dict) -> dict | None:
+        proposal = self.get_proposal(proposal_id)
+        if proposal is None:
+            return None
+        proposal.update(changes)
+        self.save_proposal(proposal)
+        return proposal
