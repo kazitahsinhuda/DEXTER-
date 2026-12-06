@@ -16,7 +16,7 @@ from dexter.schemas import (
 )
 from dexter.storage.sqlite import ConversationStore
 
-app = FastAPI(title="Dexter Core", version="0.4.0")
+app = FastAPI(title="Dexter Core", version="0.5.0")
 store = ConversationStore(settings.database_path)
 
 
@@ -30,9 +30,21 @@ def make_provider():
     raise ValueError(f"Unknown provider: {settings.provider}")
 
 
+@app.get("/v1/config")
+async def public_config():
+    """Return safe client configuration without exposing credentials."""
+    return {
+        "service": "Dexter Core",
+        "version": "0.5.0",
+        "provider": settings.provider,
+        "model": settings.model,
+        "features": ["chat", "planning", "workspace-inspection", "code-proposals", "proposal-approval"],
+    }
+
+
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": "dexter-core", "version": "0.4.0"}
+    return {"status": "ok", "service": "dexter-core", "version": "0.5.0"}
 
 
 @app.post("/v1/chat", response_model=ChatResponse)
@@ -100,3 +112,36 @@ async def get_code_proposal(proposal_id: str):
     if saved is None:
         raise HTTPException(status_code=404, detail="Proposal not found")
     return CodeProposal.model_validate(saved)
+
+
+@app.post("/v1/agent/proposals/{proposal_id}/approve", response_model=CodeProposal)
+async def approve_code_proposal(proposal_id: str):
+    saved = store.get_proposal(proposal_id)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Proposal not found")
+    if saved.get("status") != "proposed":
+        raise HTTPException(status_code=409, detail="Only proposed changes can be approved")
+    updated = store.update_proposal(proposal_id, {"status": "approved", "requires_approval": False})
+    return CodeProposal.model_validate(updated)
+
+
+@app.post("/v1/agent/proposals/{proposal_id}/reject", response_model=CodeProposal)
+async def reject_code_proposal(proposal_id: str):
+    saved = store.get_proposal(proposal_id)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Proposal not found")
+    if saved.get("status") != "proposed":
+        raise HTTPException(status_code=409, detail="Only proposed changes can be rejected")
+    updated = store.update_proposal(proposal_id, {"status": "rejected", "requires_approval": False})
+    return CodeProposal.model_validate(updated)
+
+
+@app.post("/v1/agent/proposals/{proposal_id}/applied", response_model=CodeProposal)
+async def mark_code_proposal_applied(proposal_id: str):
+    saved = store.get_proposal(proposal_id)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Proposal not found")
+    if saved.get("status") != "approved":
+        raise HTTPException(status_code=409, detail="Approve the proposal before marking it applied")
+    updated = store.update_proposal(proposal_id, {"status": "applied", "applied": True})
+    return CodeProposal.model_validate(updated)
