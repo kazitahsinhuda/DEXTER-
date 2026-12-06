@@ -147,8 +147,8 @@ async def reject_code_proposal(proposal_id: str):
     saved = store.get_proposal(proposal_id)
     if saved is None:
         raise HTTPException(status_code=404, detail="Proposal not found")
-    if saved.get("status") != "proposed":
-        raise HTTPException(status_code=409, detail="Only proposed changes can be rejected")
+    if saved.get("status") not in {"proposed", "approved"} or saved.get("applied"):
+        raise HTTPException(status_code=409, detail="Only unapplied proposals can be rejected")
     updated = store.update_proposal(proposal_id, {"status": "rejected", "requires_approval": False})
     return CodeProposal.model_validate(updated)
 
