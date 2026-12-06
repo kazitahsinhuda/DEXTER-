@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 
 from dexter.agent.planner import create_plan
 from dexter.agent.proposal import CodeProposal, CodeProposalRequest, create_code_proposal
+from dexter.agent.team import TeamReview, run_team_review
 from dexter.agent.workspace import inspect_workspace
 from dexter.config import settings
 from dexter.providers.mock import MockProvider
@@ -159,3 +160,23 @@ async def mark_code_proposal_applied(proposal_id: str):
         raise HTTPException(status_code=409, detail="Approve the proposal before marking it applied")
     updated = store.update_proposal(proposal_id, {"status": "applied", "applied": True})
     return CodeProposal.model_validate(updated)
+
+
+@app.post("/v1/agent/team-review", response_model=TeamReview)
+async def create_team_review(request: CodeProposalRequest):
+    try:
+        review = await run_team_review(make_provider(), request)
+        store.save_team(review.model_dump())
+        return review
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/v1/agent/team-review/{team_id}", response_model=TeamReview)
+async def get_team_review(team_id: str):
+    saved = store.get_team(team_id)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Team review not found")
+    return TeamReview.model_validate(saved)
