@@ -10,8 +10,8 @@ from dexter.schemas import (
 
 
 IMPORT_PATTERNS = (
-    re.compile(r"^\s*import\s+([^;]+)", re.MULTILINE),
-    re.compile(r"^\s*from\s+([\w.]+)\s+import\s+", re.MULTILINE),
+    re.compile(r"^\s*import\s+([^\r\n;]+)", re.MULTILINE),
+    re.compile(r"^\s*from\s+([\w.]+)\s+import\s+([^\r\n]+)", re.MULTILINE),
     re.compile(r"^\s*#include\s*[<\"]([^>\"]+)", re.MULTILINE),
 )
 DECLARATION_PATTERN = re.compile(
