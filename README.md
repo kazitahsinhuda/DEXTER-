@@ -18,6 +18,19 @@ Dexter is a personal AI chat and coding assistant. This repository now contains 
 
 Dexter only reads the files selected in the app. The model cannot directly browse the phone. Code changes are applied locally by the Android app after you tap **Approve & apply**.
 
+### Example: Google Gemini
+
+If you use a Gemini API key, the generic OpenAI-compatible adapter can connect to Gemini's compatibility endpoint:
+
+```env
+DEXTER_PROVIDER=openai_compatible
+DEXTER_MODEL=gemini-3.8-flash
+DEXTER_API_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+DEXTER_API_KEY=your-gemini-api-key
+```
+
+The adapter sends the key as a Bearer token, which is the authentication format used by Gemini's OpenAI-compatible endpoint. Check the model available to your own API key in Google AI Studio before deploying.
+
 ## Android APK
 
 The Android app source is in `app/`.
