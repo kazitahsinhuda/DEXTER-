@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private var tab = "Chat"
     private var apiBase = ""
+    private var apiToken = ""
     private var conversationId = ""
     private var taskInput: EditText? = null
     private var composer: EditText? = null
@@ -55,6 +56,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("dexter", MODE_PRIVATE)
         apiBase = prefs.getString("api_base", "") ?: ""
+        apiToken = prefs.getString("api_token", "") ?: ""
         conversationId = prefs.getString("conversation_id", "") ?: ""
         val saved = prefs.getString("messages", null)
         if (saved != null) try {
@@ -462,24 +464,35 @@ class MainActivity : Activity() {
     }
 
     private fun showSettings() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(4))
+        }
         val input = EditText(this).apply {
             setText(apiBase); hint = "https://your-dexter-server"
             setTextColor(textColor); setHintTextColor(muted)
         }
+        val token = EditText(this).apply {
+            setText(apiToken); hint = "Access token (if enabled on server)"
+            setTextColor(textColor); setHintTextColor(muted)
+        }
+        box.addView(label("Server address", 12f, muted))
+        box.addView(input)
+        box.addView(label("Server access token", 12f, muted))
+        box.addView(token)
+        fun saveAndTest() {
+            apiBase = input.text.toString().trim().trimEnd('/')
+            apiToken = token.text.toString().trim()
+            getSharedPreferences("dexter", MODE_PRIVATE).edit()
+                .putString("api_base", apiBase).putString("api_token", apiToken).apply()
+            checkConnection(true)
+        }
         AlertDialog.Builder(this).setTitle("Dexter server")
-            .setMessage("Enter your backend address. Keep your AI API key on the server, never in this app.")
-            .setView(input)
+            .setMessage("The AI provider key stays on the server. Enter only the optional Dexter access token here.")
+            .setView(box)
             .setNegativeButton("Cancel", null)
-            .setNeutralButton("Test") { _, _ ->
-                apiBase = input.text.toString().trim().trimEnd('/')
-                getSharedPreferences("dexter", MODE_PRIVATE).edit().putString("api_base", apiBase).apply()
-                checkConnection(true)
-            }
-            .setPositiveButton("Save") { _, _ ->
-                apiBase = input.text.toString().trim().trimEnd('/')
-                getSharedPreferences("dexter", MODE_PRIVATE).edit().putString("api_base", apiBase).apply()
-                checkConnection(true)
-            }.show()
+            .setNeutralButton("Test") { _, _ -> saveAndTest() }
+            .setPositiveButton("Save") { _, _ -> saveAndTest() }.show()
     }
 
     private fun requireConnection(): Boolean {
@@ -497,6 +510,7 @@ class MainActivity : Activity() {
                     connectTimeout = 12000
                     readTimeout = 120000
                     setRequestProperty("Accept", "application/json")
+                    if (apiToken.isNotBlank()) setRequestProperty("Authorization", "Bearer " + apiToken)
                     if (body != null) {
                         doOutput = true
                         setRequestProperty("Content-Type", "application/json; charset=utf-8")
