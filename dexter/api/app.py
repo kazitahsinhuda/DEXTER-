@@ -1,6 +1,6 @@
 from fastapi import FastAPI, HTTPException
 
-from dexter.agent.planner import create_plan
+from dexter.agent.planner import create_plan\nfrom dexter.agent.proposal import CodeProposal, CodeProposalRequest, create_code_proposal
 from dexter.agent.workspace import inspect_workspace
 from dexter.config import settings
 from dexter.providers.mock import MockProvider
@@ -77,3 +77,25 @@ async def get_agent_task(task_id: str):
     if saved is None:
         raise HTTPException(status_code=404, detail="Task not found")
     return AgentPlan.model_validate(saved)
+
+
+@app.post("/v1/agent/propose", response_model=CodeProposal)
+async def propose_code_changes(request: CodeProposalRequest):
+    """Generate a review-only code diff from a client-supplied file snapshot."""
+    try:
+        provider = make_provider()
+        proposal = await create_code_proposal(provider, request)
+        store.save_proposal(proposal.model_dump())
+        return proposal
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/v1/agent/proposals/{proposal_id}", response_model=CodeProposal)
+async def get_code_proposal(proposal_id: str):
+    saved = store.get_proposal(proposal_id)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Proposal not found")
+    return CodeProposal.model_validate(saved)
