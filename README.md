@@ -18,18 +18,32 @@ Dexter is a personal AI chat and coding assistant. This repository now contains 
 
 Dexter only reads the files selected in the app. The model cannot directly browse the phone. Code changes are applied locally by the Android app after you tap **Approve & apply**.
 
-### Example: Google Gemini
+### Connect OpenJarvis (no Gemini API key)
 
-If you use a Gemini API key, the generic OpenAI-compatible adapter can connect to Gemini's compatibility endpoint:
+Dexter can use an OpenJarvis server directly. OpenJarvis exposes an OpenAI-compatible endpoint at `/v1/chat/completions`.
+
+On the machine running OpenJarvis:
+
+```bash
+uv sync --extra server
+jarvis model list
+jarvis serve --host 0.0.0.0 --port 8000 --agent orchestrator
+```
+
+In Dexter Core's environment, set:
 
 ```env
 DEXTER_PROVIDER=openai_compatible
-DEXTER_MODEL=gemini-3.8-flash
-DEXTER_API_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
-DEXTER_API_KEY=your-gemini-api-key
+DEXTER_MODEL=YOUR_OPENJARVIS_MODEL_ID
+DEXTER_API_BASE_URL=http://OPENJARVIS_HOST:8000/v1
+DEXTER_API_KEY=
 ```
 
-The adapter sends the key as a Bearer token, which is the authentication format used by Gemini's OpenAI-compatible endpoint. Check the model available to your own API key in Google AI Studio before deploying.
+Use the exact model ID shown by `jarvis model list`. OpenJarvis does not require a provider API key for its local API server, so leave `DEXTER_API_KEY` empty. Dexter now omits the Authorization header when that value is empty.
+
+**Network requirement:** the Dexter backend must be able to reach the OpenJarvis host. If both run on the same computer, use `http://127.0.0.1:8000/v1`. If Dexter Core is deployed on Render while OpenJarvis runs on a home computer, `localhost` or a private LAN address will not work from Render; you need a secure private network/tunnel or host Dexter Core alongside OpenJarvis. Do not expose an unauthenticated OpenJarvis server directly to the public internet.
+
+OpenJarvis server documentation: https://github.com/open-jarvis/OpenJarvis/blob/main/docs/deployment/api-server.md
 
 ## Android APK
 
@@ -58,11 +72,7 @@ The APK is a debug build. A Play Store/release build still needs a private signi
 The backend runs separately from the Android app. It is the part that holds the AI provider credentials.
 
 1. Copy `.env.example` to `.env`.
-2. Set your provider details:
-   - `DEXTER_PROVIDER=openai_compatible`
-   - `DEXTER_MODEL=your-model-name`
-   - `DEXTER_API_BASE_URL=https://your-provider/v1`
-   - `DEXTER_API_KEY=your-secret-key`
+2. Set your provider details using the OpenJarvis settings above (or another OpenAI-compatible provider).
 3. Set `DEXTER_ACCESS_TOKEN` to a long random secret. The Android app uses this token to access the backend.
 4. Start the server:
 
@@ -126,7 +136,7 @@ All `/v1/*` routes require a bearer token when `DEXTER_ACCESS_TOKEN` is set.
 - Folder import scans common programming/text extensions.
 - Team review is three specialist passes using the same configured provider/model; it is not three separately hosted AI services.
 - The app does not run arbitrary shell commands or automatically publish projects.
-- The OpenAI-compatible provider is generic; specific provider compatibility depends on that provider's API implementation.
+- OpenJarvis is supported through its OpenAI-compatible chat-completions API. Other providers may also work if they implement the same API.
 - The app currently targets Android 7.0+ (API 24).
 
 ## Development status
