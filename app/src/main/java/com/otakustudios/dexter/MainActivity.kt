@@ -59,6 +59,7 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("dexter", MODE_PRIVATE)
         apiBase = prefs.getString("api_base", "") ?: ""
         apiToken = prefs.getString("api_token", "") ?: ""
+        projectTreeUri = prefs.getString("project_tree_uri", null)?.let { Uri.parse(it) }
         conversationId = prefs.getString("conversation_id", "") ?: ""
         val saved = prefs.getString("messages", null)
         if (saved != null) try {
@@ -347,8 +348,8 @@ class MainActivity : Activity() {
     private fun applyLocalFiles(approved: JSONObject) {
         val changes = approved.optJSONArray("changes") ?: JSONArray()
         val backups = linkedMapOf<ProjectFile, String>()
+        val createdFiles = mutableListOf<ProjectFile>()
         try {
-            val newFiles = mutableListOf<ProjectFile>()
             for (i in 0 until changes.length()) {
                 val change = changes.getJSONObject(i)
                 val name = change.getString("path")
@@ -367,7 +368,10 @@ class MainActivity : Activity() {
             for (i in 0 until changes.length()) {
                 val change = changes.getJSONObject(i)
                 val name = change.getString("path")
-                val file = projectFiles[name] ?: createNewProjectFile(name).also { projectFiles[name] = it }
+                val file = projectFiles[name] ?: createNewProjectFile(name).also {
+                    createdFiles.add(it)
+                    projectFiles[name] = it
+                }
                 contentResolver.openOutputStream(file.uri, "wt")?.bufferedWriter()?.use {
                     it.write(change.getString("proposed_content"))
                 } ?: error("Cannot write " + file.name)
@@ -382,6 +386,10 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             backups.forEach { (file, original) ->
                 try { contentResolver.openOutputStream(file.uri, "wt")?.bufferedWriter()?.use { it.write(original) }; file.source = original } catch (_: Exception) {}
+            }
+            createdFiles.forEach { file ->
+                try { DocumentFile.fromSingleUri(this, file.uri)?.delete() } catch (_: Exception) {}
+                projectFiles.remove(file.name)
             }
             toast("Apply stopped and rollback attempted: " + e.message)
         }
@@ -465,6 +473,7 @@ class MainActivity : Activity() {
             val uri = data.data!!
             try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (_: Exception) {}
             projectTreeUri = uri
+            getSharedPreferences("dexter", MODE_PRIVATE).edit().putString("project_tree_uri", uri.toString()).apply()
             loadProjectFolder(uri)
             return
         }
