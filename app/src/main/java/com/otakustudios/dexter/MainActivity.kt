@@ -1,0 +1,580 @@
+package com.otakustudios.dexter
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.OpenableColumns
+import android.speech.RecognizerIntent
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import java.util.concurrent.Executors
+
+class MainActivity : Activity() {
+    private val bg = 0xFF212121.toInt()
+    private val panel = 0xFF2B2B2B.toInt()
+    private val panel2 = 0xFF303030.toInt()
+    private val textColor = 0xFFECECEC.toInt()
+    private val muted = 0xFFAAAAAA.toInt()
+    private val accent = 0xFFD6D6D6.toInt()
+    private val green = 0xFF72C69A.toInt()
+    private val executor = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var root: LinearLayout
+    private lateinit var content: LinearLayout
+    private lateinit var status: TextView
+    private var tab = "Chat"
+    private var apiBase = ""
+    private var conversationId = ""
+    private var taskInput: EditText? = null
+    private var composer: EditText? = null
+    private var proposal: JSONObject? = null
+    private var latestPlan: JSONObject? = null
+    private val messages = mutableListOf<Pair<String, String>>()
+    private val projectFiles = linkedMapOf<String, ProjectFile>()
+    private val snapshotAtProposal = mutableMapOf<String, String>()
+
+    data class ProjectFile(val name: String, val uri: Uri, var source: String)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("dexter", MODE_PRIVATE)
+        apiBase = prefs.getString("api_base", "") ?: ""
+        conversationId = prefs.getString("conversation_id", "") ?: ""
+        val saved = prefs.getString("messages", null)
+        if (saved != null) try {
+            val arr = JSONArray(saved)
+            for (i in 0 until arr.length()) {
+                val item = arr.getJSONObject(i)
+                messages.add(item.getString("role") to item.getString("content"))
+            }
+        } catch (_: Exception) {}
+        buildShell()
+        render()
+        if (apiBase.isNotBlank()) checkConnection(false)
+    }
+
+    private fun buildShell() {
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(12), dp(14), dp(12))
+            setBackgroundColor(0xFF171717.toInt())
+        }
+        val brand = TextView(this).apply {
+            text = "◈  Dexter"
+            textSize = 21f
+            setTextColor(textColor)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        top.addView(brand, LinearLayout.LayoutParams(0, dp(42), 1f))
+        status = TextView(this).apply {
+            text = "● Not connected"
+            textSize = 11f
+            setTextColor(muted)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        top.addView(status)
+        top.addView(action("⚙", false) { showSettings() })
+        root.addView(top)
+
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(8))
+        }
+        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setBackgroundColor(0xFF171717.toInt())
+        }
+        listOf("Chat", "Build", "Files").forEach { label ->
+            val b = TextView(this).apply {
+                text = if (label == tab) "●  " + label else label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(if (label == tab) textColor else muted)
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                setOnClickListener { tab = label; render() }
+            }
+            nav.addView(b, LinearLayout.LayoutParams(0, dp(48), 1f))
+        }
+        root.addView(nav)
+        setContentView(root)
+    }
+
+    private fun render() {
+        content.removeAllViews()
+        when (tab) {
+            "Chat" -> renderChat()
+            "Build" -> renderBuild()
+            else -> renderFiles()
+        }
+    }
+
+    private fun renderChat() {
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(12)) }
+        if (messages.isEmpty()) {
+            list.addView(label("Your workspace, your rules.", 23f, textColor, true))
+            list.addView(label("I'm Dexter. Ask me anything, or switch to Build to work on a project.", 14f, muted))
+            list.addView(space(18))
+            list.addView(infoCard("What I can do", "Chat • plan projects • inspect source files • propose code • review diffs • apply only after your approval"))
+        } else {
+            messages.forEach { (role, body) -> addBubble(list, role, body) }
+        }
+        scroll.addView(list)
+        content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val composerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = rounded(panel, 26)
+        }
+        composerRow.addView(action("+", true) { openFiles() })
+        composer = EditText(this).apply {
+            hint = "Message Dexter"
+            setHintTextColor(muted)
+            setTextColor(textColor)
+            textSize = 15f
+            minLines = 1
+            maxLines = 4
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = null
+        }
+        composerRow.addView(composer, LinearLayout.LayoutParams(0, -2, 1f))
+        composerRow.addView(action("🎙", false) { startVoice() })
+        composerRow.addView(action("↑", true) { sendChat() })
+        content.addView(composerRow)
+    }
+
+    private fun renderBuild() {
+        content.addView(label("Build with Dexter", 22f, textColor, true))
+        content.addView(label("Describe the change. Add the files Dexter is allowed to work on.", 13f, muted))
+        content.addView(space(10))
+        val task = EditText(this).apply {
+            hint = "Example: Add touch controls to my Snake game..."
+            setHintTextColor(muted); setTextColor(textColor); textSize = 15f
+            minLines = 3; maxLines = 6; gravity = Gravity.TOP
+            setPadding(dp(12), dp(12), dp(12), dp(12)); background = rounded(panel, 14)
+        }
+        taskInput = task
+        content.addView(task, LinearLayout.LayoutParams(-1, -2))
+        content.addView(space(10))
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        buttons.addView(action("Plan", true) { runPlan() }, LinearLayout.LayoutParams(0, dp(46), 1f))
+        buttons.addView(action("Inspect", false) { runInspect() }, LinearLayout.LayoutParams(0, dp(46), 1f))
+        buttons.addView(action("Generate code", true) { runProposal() }, LinearLayout.LayoutParams(0, dp(46), 1f))
+        content.addView(buttons)
+        content.addView(space(10))
+        val scroll = ScrollView(this)
+        val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        latestPlan?.let { plan ->
+            results.addView(infoCard("Plan", plan.optString("summary")))
+            val steps = plan.optJSONArray("steps") ?: JSONArray()
+            for (i in 0 until steps.length()) results.addView(label((i + 1).toString() + ". " + steps.optString(i), 13f, textColor))
+        }
+        proposal?.let { p ->
+            results.addView(infoCard("Code proposal • " + p.optString("status"), p.optString("summary")))
+            val changes = p.optJSONArray("changes") ?: JSONArray()
+            for (i in 0 until changes.length()) {
+                val item = changes.getJSONObject(i)
+                results.addView(infoCard(item.optString("path"), item.optString("rationale")))
+                results.addView(codeBlock(item.optString("unified_diff")))
+            }
+            if (p.optString("status") == "proposed") {
+                results.addView(action("Approve & apply changes", true) { approveAndApply() })
+                results.addView(action("Reject proposal", false) { rejectProposal() })
+            } else {
+                results.addView(label("Status: " + p.optString("status"), 13f, green))
+            }
+        }
+        scroll.addView(results)
+        content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    private fun renderFiles() {
+        content.addView(label("Project files", 22f, textColor, true))
+        content.addView(label("Choose the source files Dexter may inspect and propose edits for. Nothing outside this list is changed.", 13f, muted))
+        content.addView(space(10))
+        content.addView(action("+  Add files from device", true) { openFiles() })
+        content.addView(space(8))
+        if (projectFiles.isEmpty()) {
+            content.addView(infoCard("No files selected", "Tap Add files. Choose source files from your phone or cloud drive."))
+        } else {
+            projectFiles.forEach { (name, file) ->
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(8), dp(8), dp(8)); background = rounded(panel, 12)
+                }
+                val info = label(name + "\n" + file.source.length + " characters", 13f, textColor)
+                card.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+                card.addView(action("×", false) { projectFiles.remove(name); render() })
+                content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            }
+            content.addView(label(projectFiles.size.toString() + " file(s) ready", 12f, green))
+            content.addView(action("Inspect selected files", false) { runInspect() })
+        }
+        content.addView(space(12))
+        content.addView(infoCard("Safety", "Dexter can only propose edits to selected files. Before applying, it checks that the files have not changed since the proposal was created."))
+    }
+
+    private fun sendChat() {
+        val message = composer?.text?.toString()?.trim().orEmpty()
+        if (message.isBlank()) return
+        addMessage("user", message)
+        composer?.setText("")
+        render()
+        if (!requireConnection()) return
+        val body = JSONObject().put("message", message)
+        if (conversationId.isNotBlank()) body.put("conversation_id", conversationId)
+        request("POST", "/v1/chat", body) { result, error ->
+            if (error != null) addMessage("assistant", "I couldn't reach the server: " + error)
+            else {
+                conversationId = result!!.optString("conversation_id")
+                getSharedPreferences("dexter", MODE_PRIVATE).edit().putString("conversation_id", conversationId).apply()
+                addMessage("assistant", result.optString("reply"))
+                status.text = "● Connected"
+                status.setTextColor(green)
+            }
+            render()
+        }
+    }
+
+    private fun addMessage(role: String, body: String) {
+        messages.add(role to body)
+        val arr = JSONArray()
+        messages.takeLast(100).forEach { arr.put(JSONObject().put("role", it.first).put("content", it.second)) }
+        getSharedPreferences("dexter", MODE_PRIVATE).edit().putString("messages", arr.toString()).apply()
+    }
+
+    private fun runPlan() {
+        val task = taskInput?.text?.toString()?.trim().orEmpty()
+        if (task.length < 3) { toast("Describe what you want to build first."); return }
+        if (!requireConnection()) return
+        val manifest = JSONArray()
+        projectFiles.values.forEach { manifest.put(JSONObject().put("path", it.name).put("size", it.source.toByteArray().size)) }
+        val body = JSONObject().put("task", task).put("project_context", "Selected files: " + projectFiles.size)
+            .put("files", manifest)
+        request("POST", "/v1/agent/plan", body) { result, error ->
+            if (error != null) toast("Plan failed: " + error)
+            else { latestPlan = result; render() }
+        }
+    }
+
+    private fun runInspect() {
+        if (projectFiles.isEmpty()) { toast("Add project files first."); return }
+        if (!requireConnection()) return
+        val files = JSONArray()
+        projectFiles.values.forEach { files.put(JSONObject().put("path", it.name).put("content", it.source)) }
+        val body = JSONObject().put("project_name", "My project").put("files", files)
+        request("POST", "/v1/workspace/inspect", body) { result, error ->
+            if (error != null) toast("Inspection failed: " + error)
+            else {
+                val summary = "Files: " + result!!.optInt("file_count") + " • Total bytes: " + result.optInt("total_bytes") +
+                    "\nDirectories: " + (result.optJSONArray("directories")?.toString() ?: "none")
+                AlertDialog.Builder(this).setTitle("Workspace inspection").setMessage(summary).setPositiveButton("OK", null).show()
+            }
+        }
+    }
+
+    private fun runProposal() {
+        val task = taskInput?.text?.toString()?.trim().orEmpty()
+        if (task.length < 3) { toast("Describe the code change first."); return }
+        if (projectFiles.isEmpty()) { toast("Add project files first."); return }
+        if (projectFiles.size > 40 || projectFiles.values.sumOf { it.source.toByteArray().size } > 500_000) {
+            toast("Select up to 40 files and keep the total under 500 KB."); return
+        }
+        if (!requireConnection()) return
+        val files = JSONArray()
+        projectFiles.values.forEach { files.put(JSONObject().put("path", it.name).put("content", it.source)) }
+        val body = JSONObject().put("task", task).put("project_name", "My project").put("files", files)
+        request("POST", "/v1/agent/propose", body) { result, error ->
+            if (error != null) toast("Code generation failed: " + error)
+            else {
+                proposal = result
+                snapshotAtProposal.clear()
+                projectFiles.forEach { (name, file) -> snapshotAtProposal[name] = file.source }
+                tab = "Build"
+                render()
+            }
+        }
+    }
+
+    private fun approveAndApply() {
+        val p = proposal ?: return
+        val id = p.optString("proposal_id")
+        val changes = p.optJSONArray("changes") ?: JSONArray()
+        if (changes.length() == 0) { toast("There are no file changes to apply."); return }
+        AlertDialog.Builder(this)
+            .setTitle("Apply these changes?")
+            .setMessage("Dexter will replace " + changes.length() + " selected file(s). Original contents are checked first and kept for rollback.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Approve & apply") { _, _ ->
+                request("POST", "/v1/agent/proposals/" + id + "/approve", JSONObject()) { approved, error ->
+                    if (error != null) toast("Approval failed: " + error)
+                    else applyLocalFiles(approved ?: p)
+                }
+            }.show()
+    }
+
+    private fun applyLocalFiles(approved: JSONObject) {
+        val changes = approved.optJSONArray("changes") ?: JSONArray()
+        val backups = linkedMapOf<ProjectFile, String>()
+        try {
+            for (i in 0 until changes.length()) {
+                val change = changes.getJSONObject(i)
+                val name = change.getString("path")
+                val file = projectFiles[name] ?: error("Selected file missing: " + name)
+                val expected = snapshotAtProposal[name] ?: error("Original snapshot missing: " + name)
+                val current = contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Cannot read " + name)
+                if (current != expected) error(name + " changed since the proposal. Generate a fresh proposal.")
+                backups[file] = current
+            }
+            for (i in 0 until changes.length()) {
+                val change = changes.getJSONObject(i)
+                val file = projectFiles[change.getString("path")]!!
+                contentResolver.openOutputStream(file.uri, "wt")?.bufferedWriter()?.use {
+                    it.write(change.getString("proposed_content"))
+                } ?: error("Cannot write " + file.name)
+                file.source = change.getString("proposed_content")
+            }
+            request("POST", "/v1/agent/proposals/" + approved.optString("proposal_id") + "/applied", JSONObject()) { result, error ->
+                proposal = result ?: approved
+                if (error != null) toast("Files were written, but server status update failed: " + error)
+                else toast("Changes applied successfully.")
+                render()
+            }
+        } catch (e: Exception) {
+            backups.forEach { (file, original) ->
+                try { contentResolver.openOutputStream(file.uri, "wt")?.bufferedWriter()?.use { it.write(original) }; file.source = original } catch (_: Exception) {}
+            }
+            toast("Apply stopped and rollback attempted: " + e.message)
+        }
+    }
+
+    private fun rejectProposal() {
+        val id = proposal?.optString("proposal_id") ?: return
+        request("POST", "/v1/agent/proposals/" + id + "/reject", JSONObject()) { result, error ->
+            if (error != null) toast("Couldn't reject: " + error)
+            else { proposal = result; render(); toast("Proposal rejected.") }
+        }
+    }
+
+    private fun openFiles() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, 501)
+    }
+
+    @Deprecated("Deprecated in Android API, retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 502 && resultCode == RESULT_OK && data != null) {
+            val spoken = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (spoken != null) composer?.append(spoken)
+            return
+        }
+        if (requestCode != 501 || resultCode != RESULT_OK || data == null) return
+        val uris = mutableListOf<Uri>()
+        data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) }
+        data.data?.let { if (uris.isEmpty()) uris.add(it) }
+        uris.forEach { uri ->
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (_: Exception) {}
+        }
+        executor.execute {
+            val loaded = mutableListOf<ProjectFile>()
+            for (uri in uris) {
+                try {
+                    val name = queryName(uri)
+                    val source = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: continue
+                    loaded.add(ProjectFile(name, uri, source))
+                } catch (_: Exception) {}
+            }
+            main.post {
+                loaded.forEach { file ->
+                    if (projectFiles.containsKey(file.name)) toast("Skipped duplicate filename: " + file.name)
+                    else projectFiles[file.name] = file
+                }
+                render()
+                toast("Added " + loaded.size + " file(s).")
+            }
+        }
+    }
+
+    private fun queryName(uri: Uri): String {
+        var name = "source-" + (projectFiles.size + 1) + ".txt"
+        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (cursor.moveToFirst() && index >= 0) name = cursor.getString(index)
+        }
+        return name.replace("/", "_").replace("\\\\", "_")
+    }
+
+    private fun startVoice() {
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Dexter")
+            }
+            startActivityForResult(intent, 502)
+        } catch (_: Exception) { toast("Voice input isn't available on this device.") }
+    }
+
+    private fun checkConnection(showResult: Boolean) {
+        if (apiBase.isBlank()) { status.text = "● Set server"; status.setTextColor(muted); return }
+        request("GET", "/health", null) { _, error ->
+            if (error == null) {
+                status.text = "● Connected"; status.setTextColor(green)
+                if (showResult) toast("Dexter Core is connected.")
+            } else {
+                status.text = "● Offline"; status.setTextColor(0xFFFF8A80.toInt())
+                if (showResult) toast(error)
+            }
+        }
+    }
+
+    private fun showSettings() {
+        val input = EditText(this).apply {
+            setText(apiBase); hint = "https://your-dexter-server"
+            setTextColor(textColor); setHintTextColor(muted)
+        }
+        AlertDialog.Builder(this).setTitle("Dexter server")
+            .setMessage("Enter your backend address. Keep your AI API key on the server, never in this app.")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Test") { _, _ ->
+                apiBase = input.text.toString().trim().trimEnd('/')
+                getSharedPreferences("dexter", MODE_PRIVATE).edit().putString("api_base", apiBase).apply()
+                checkConnection(true)
+            }
+            .setPositiveButton("Save") { _, _ ->
+                apiBase = input.text.toString().trim().trimEnd('/')
+                getSharedPreferences("dexter", MODE_PRIVATE).edit().putString("api_base", apiBase).apply()
+                checkConnection(true)
+            }.show()
+    }
+
+    private fun requireConnection(): Boolean {
+        if (apiBase.isBlank()) { showSettings(); toast("Set the Dexter server address first."); return false }
+        return true
+    }
+
+    private fun request(method: String, path: String, body: JSONObject?, done: (JSONObject?, String?) -> Unit) {
+        if (apiBase.isBlank()) { done(null, "Server address not set"); return }
+        executor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL(apiBase.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+                    requestMethod = method
+                    connectTimeout = 12000
+                    readTimeout = 120000
+                    setRequestProperty("Accept", "application/json")
+                    if (body != null) {
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                        outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                    }
+                }
+                val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
+                val response = BufferedReader(InputStreamReader(stream)).use { it.readText() }
+                if (connection.responseCode !in 200..299) {
+                    val detail = try { JSONObject(response).optString("detail", response) } catch (_: Exception) { response }
+                    throw IllegalStateException(detail)
+                }
+                val parsed = if (response.isBlank()) JSONObject() else JSONObject(response)
+                main.post { done(parsed, null) }
+            } catch (e: Exception) {
+                main.post { done(null, e.message ?: "Network error") }
+            } finally { connection?.disconnect() }
+        }
+    }
+
+    private fun addBubble(parent: LinearLayout, role: String, body: String) {
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = if (role == "user") Gravity.END else Gravity.START
+            setPadding(0, dp(5), 0, dp(5))
+        }
+        val bubble = TextView(this).apply {
+            text = body
+            textSize = 15f
+            setTextColor(textColor)
+            setPadding(dp(13), dp(11), dp(13), dp(11))
+            background = rounded(if (role == "user") 0xFF3B3B3B.toInt() else panel, 17)
+        }
+        wrapper.addView(bubble, LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * .82f).toInt(), -2))
+        parent.addView(wrapper)
+    }
+
+    private fun infoCard(title: String, body: String): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(11), dp(13), dp(11)); background = rounded(panel, 14)
+        }
+        card.addView(label(title, 14f, textColor, true))
+        card.addView(label(body, 13f, muted))
+        val lp = LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = dp(8)
+        card.layoutParams = lp
+        return card
+    }
+
+    private fun codeBlock(body: String): View = TextView(this).apply {
+        text = body
+        textSize = 11f
+        typeface = Typeface.MONOSPACE
+        setTextColor(0xFFE0E0E0.toInt())
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        background = rounded(0xFF171717.toInt(), 10)
+        val lp = LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = dp(8); layoutParams = lp
+    }
+
+    private fun label(value: String, size: Float, color: Int, bold: Boolean = false): TextView =
+        TextView(this).apply {
+            text = value; textSize = size; setTextColor(color)
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(3), 0, dp(5))
+        }
+
+    private fun action(value: String, primary: Boolean, click: () -> Unit): TextView =
+        TextView(this).apply {
+            text = value; textSize = 13f; gravity = Gravity.CENTER
+            setTextColor(if (primary) 0xFF202020.toInt() else textColor)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(if (primary) accent else panel2, 22)
+            setOnClickListener { click() }
+        }
+
+    private fun space(height: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(height)) }
+    private fun rounded(color: Int, radius: Int) = android.graphics.drawable.GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat()
+    }
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun toast(value: String) = android.widget.Toast.makeText(this, value, android.widget.Toast.LENGTH_LONG).show()
+}
