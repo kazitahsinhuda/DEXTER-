@@ -16,6 +16,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -42,6 +43,7 @@ class MainActivity : Activity() {
     private var apiBase = ""
     private var apiToken = ""
     private var conversationId = ""
+    private var projectTreeUri: Uri? = null
     private var taskInput: EditText? = null
     private var composer: EditText? = null
     private var proposal: JSONObject? = null
@@ -220,7 +222,8 @@ class MainActivity : Activity() {
         content.addView(label("Project files", 22f, textColor, true))
         content.addView(label("Choose the source files Dexter may inspect and propose edits for. Nothing outside this list is changed.", 13f, muted))
         content.addView(space(10))
-        content.addView(action("+  Add files from device", true) { openFiles() })
+        content.addView(action("+  Add project folder", true) { openFolder() })
+        content.addView(action("Add individual files", false) { openFiles() })
         content.addView(space(8))
         if (projectFiles.isEmpty()) {
             content.addView(infoCard("No files selected", "Tap Add files. Choose source files from your phone or cloud drive."))
@@ -311,7 +314,7 @@ class MainActivity : Activity() {
         if (!requireConnection()) return
         val files = JSONArray()
         projectFiles.values.forEach { files.put(JSONObject().put("path", it.name).put("content", it.source)) }
-        val body = JSONObject().put("task", task).put("project_name", "My project").put("files", files)
+        val body = JSONObject().put("task", task).put("project_name", "My project").put("files", files).put("allow_new_files", projectTreeUri != null)
         request("POST", "/v1/agent/propose", body) { result, error ->
             if (error != null) toast("Code generation failed: " + error)
             else {
@@ -345,19 +348,26 @@ class MainActivity : Activity() {
         val changes = approved.optJSONArray("changes") ?: JSONArray()
         val backups = linkedMapOf<ProjectFile, String>()
         try {
+            val newFiles = mutableListOf<ProjectFile>()
             for (i in 0 until changes.length()) {
                 val change = changes.getJSONObject(i)
                 val name = change.getString("path")
-                val file = projectFiles[name] ?: error("Selected file missing: " + name)
-                val expected = snapshotAtProposal[name] ?: error("Original snapshot missing: " + name)
-                val current = contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() }
-                    ?: error("Cannot read " + name)
-                if (current != expected) error(name + " changed since the proposal. Generate a fresh proposal.")
-                backups[file] = current
+                val file = projectFiles[name]
+                if (file != null) {
+                    val expected = snapshotAtProposal[name] ?: error("Original snapshot missing: " + name)
+                    val current = contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error("Cannot read " + name)
+                    if (current != expected) error(name + " changed since the proposal. Generate a fresh proposal.")
+                    backups[file] = current
+                } else {
+                    if (projectTreeUri == null) error("New files require a selected project folder.")
+                    if (name.startsWith("/") || name.split("/").any { it == ".." || it.isBlank() }) error("Unsafe new file path: " + name)
+                }
             }
             for (i in 0 until changes.length()) {
                 val change = changes.getJSONObject(i)
-                val file = projectFiles[change.getString("path")]!!
+                val name = change.getString("path")
+                val file = projectFiles[name] ?: createNewProjectFile(name).also { projectFiles[name] = it }
                 contentResolver.openOutputStream(file.uri, "wt")?.bufferedWriter()?.use {
                     it.write(change.getString("proposed_content"))
                 } ?: error("Cannot write " + file.name)
@@ -385,6 +395,59 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun openFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, 503)
+    }
+
+    private fun createNewProjectFile(path: String): ProjectFile {
+        val rootDoc = DocumentFile.fromTreeUri(this, projectTreeUri!!) ?: error("Project folder is unavailable")
+        val parts = path.split("/")
+        var parent = rootDoc
+        for (part in parts.dropLast(1)) {
+            parent = parent.findFile(part) ?: parent.createDirectory(part) ?: error("Cannot create folder: " + part)
+        }
+        if (parent.findFile(parts.last()) != null) error("A file already exists at " + path + " but was not included in the selected source snapshot.")
+        val created = parent.createFile("text/plain", parts.last()) ?: error("Cannot create " + path)
+        return ProjectFile(path, created.uri, "")
+    }
+
+    private fun loadProjectFolder(uri: Uri) {
+        executor.execute {
+            val loaded = mutableListOf<ProjectFile>()
+            val rootDoc = DocumentFile.fromTreeUri(this, uri)
+            fun walk(folder: DocumentFile, prefix: String) {
+                folder.listFiles().forEach { child ->
+                    if (child.isDirectory) walk(child, prefix + child.name + "/")
+                    else {
+                        val name = child.name ?: return@forEach
+                        val ext = name.substringAfterLast(".", "").lowercase()
+                        val allowed = setOf("py", "kt", "java", "js", "ts", "tsx", "jsx", "html", "css", "json", "xml", "md", "txt", "yml", "yaml", "toml", "gradle", "kts", "properties", "sh", "c", "h", "cpp", "cs", "lua", "rb", "go", "rs")
+                        if (ext !in allowed || child.length() > 100_000L) return@forEach
+                        try {
+                            val source = contentResolver.openInputStream(child.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: return@forEach
+                            loaded.add(ProjectFile(prefix + name, child.uri, source))
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
+            try { if (rootDoc != null) walk(rootDoc, "") } catch (_: Exception) {}
+            main.post {
+                projectFiles.clear()
+                var total = 0
+                for (file in loaded) {
+                    if (projectFiles.size >= 40 || total + file.source.toByteArray().size > 500_000) break
+                    projectFiles[file.name] = file
+                    total += file.source.toByteArray().size
+                }
+                render()
+                toast("Loaded " + projectFiles.size + " source files from folder.")
+            }
+        }
+    }
+
     private fun openFiles() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -398,6 +461,13 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Android API, retained for broad device compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 503 && resultCode == RESULT_OK && data?.data != null) {
+            val uri = data.data!!
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (_: Exception) {}
+            projectTreeUri = uri
+            loadProjectFolder(uri)
+            return
+        }
         if (requestCode == 502 && resultCode == RESULT_OK && data != null) {
             val spoken = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (spoken != null) composer?.append(spoken)
