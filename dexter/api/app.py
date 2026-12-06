@@ -1,12 +1,18 @@
 from fastapi import FastAPI, HTTPException
 
+from dexter.agent.planner import create_plan
 from dexter.config import settings
 from dexter.providers.mock import MockProvider
 from dexter.providers.openai_compatible import OpenAICompatibleProvider
-from dexter.schemas import ChatRequest, ChatResponse
+from dexter.schemas import (
+    AgentPlan,
+    AgentPlanRequest,
+    ChatRequest,
+    ChatResponse,
+)
 from dexter.storage.sqlite import ConversationStore
 
-app = FastAPI(title="Dexter Core", version="0.1.0")
+app = FastAPI(title="Dexter Core", version="0.2.0")
 store = ConversationStore(settings.database_path)
 
 
@@ -22,7 +28,7 @@ def make_provider():
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": "dexter-core"}
+    return {"status": "ok", "service": "dexter-core", "version": "0.2.0"}
 
 
 @app.post("/v1/chat", response_model=ChatResponse)
@@ -42,3 +48,23 @@ async def chat(request: ChatRequest):
         provider=provider.name,
         model=provider.model,
     )
+
+
+@app.post("/v1/agent/plan", response_model=AgentPlan)
+async def plan_agent_task(request: AgentPlanRequest):
+    """Create and persist a proposed coding plan. This endpoint never edits files."""
+    try:
+        provider = make_provider()
+        plan = await create_plan(provider, request)
+        store.save_plan(plan.model_dump())
+        return plan
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/v1/agent/tasks/{task_id}", response_model=AgentPlan)
+async def get_agent_task(task_id: str):
+    saved = store.get_plan(task_id)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return AgentPlan.model_validate(saved)
