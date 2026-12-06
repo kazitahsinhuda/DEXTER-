@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
@@ -634,6 +635,7 @@ class MainActivity : Activity() {
         }
         val token = EditText(this).apply {
             setText(apiToken); hint = "Access token (if enabled on server)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(textColor); setHintTextColor(muted)
         }
         box.addView(label("Server address", 12f, muted))
