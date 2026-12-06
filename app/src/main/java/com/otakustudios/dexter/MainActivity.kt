@@ -161,7 +161,7 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(6), dp(8), dp(6))
             background = rounded(panel, 26)
         }
-        composerRow.addView(action("+", true) { showPlusMenu(it) })
+        composerRow.addView(action("+", true) { showPlusMenu(composerRow) })
         composer = EditText(this).apply {
             hint = "Message Dexter"
             setHintTextColor(muted)
