@@ -499,9 +499,14 @@ class MainActivity : Activity() {
     private fun loadProjectFolder(uri: Uri) {
         executor.execute {
             val loaded = mutableListOf<ProjectFile>()
+            var loadedBytes = 0
+            var visitedNodes = 0
             val rootDoc = DocumentFile.fromTreeUri(this, uri)
             fun walk(folder: DocumentFile, prefix: String) {
+                if (loaded.size >= 40 || loadedBytes >= 500_000 || visitedNodes >= 2000) return
                 folder.listFiles().forEach { child ->
+                    visitedNodes++
+                    if (loaded.size >= 40 || loadedBytes >= 500_000 || visitedNodes >= 2000) return@forEach
                     val childName = child.name ?: return@forEach
                     if (child.isDirectory) {
                         if (childName !in setOf(".git", "node_modules", "build", ".gradle", ".venv", "venv", "__pycache__")) {
@@ -513,8 +518,11 @@ class MainActivity : Activity() {
                         val allowed = setOf("py", "kt", "java", "js", "ts", "tsx", "jsx", "html", "css", "json", "xml", "md", "txt", "yml", "yaml", "toml", "gradle", "kts", "properties", "sh", "c", "h", "cpp", "cs", "lua", "rb", "go", "rs")
                         if (ext !in allowed || child.length() > 100_000L) return@forEach
                         try {
-                            val source = contentResolver.openInputStream(child.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: return@forEach
+                            val bytes = contentResolver.openInputStream(child.uri)?.use { it.readBytes() } ?: return@forEach
+                            if (bytes.size > 100_000 || loadedBytes + bytes.size > 500_000) return@forEach
+                            val source = bytes.toString(Charsets.UTF_8)
                             loaded.add(ProjectFile(prefix + name, child.uri, source))
+                            loadedBytes += bytes.size
                         } catch (_: Exception) {}
                     }
                 }
