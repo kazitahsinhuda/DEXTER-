@@ -2,21 +2,21 @@
 
 Dexter is the core service for a personal AI assistant and coding agent.
 
-## Current milestone: Chat + coding-task planning
+## Current milestone: Workspace inspection + coding-task planning
 
 The service provides:
 - A provider-neutral chat API and persistent conversation history.
 - A coding-agent planning endpoint that turns a task and supplied project manifest into a proposed plan.
+- A workspace inspection endpoint that analyzes a bounded snapshot of source files supplied by the client, including directories, imports, declarations, line counts, and TODO markers.
 - Persistent task-plan lookup by task ID.
 - A mock provider for no-key development and a generic OpenAI-compatible provider adapter.
 
-**Important:** planning is not execution. Dexter does not yet inspect local files, edit project files, run commands, publish builds, or delegate to multiple agents. A plan is always marked as proposed and requires approval.
+**Important:** inspection analyzes only file contents explicitly sent by the client; it does not have direct access to the phone or PC filesystem. Dexter does not yet edit project files, run commands, publish builds, or delegate to multiple agents. Plans remain proposed and require approval.
 
 ## Run locally
 
 ```bash
 python -m venv .venv
-# Activate the environment, then:
 pip install -r requirements.txt
 uvicorn dexter.api.app:app --reload
 ```
@@ -33,23 +33,23 @@ The OpenAI-compatible adapter is a generic integration point; it is not yet a ve
 
 - `GET /health`
 - `POST /v1/chat`
+- `POST /v1/workspace/inspect`
 - `POST /v1/agent/plan`
 - `GET /v1/agent/tasks/{task_id}`
 
-Example plan request:
+Example workspace inspection request:
 
 ```json
 {
-  "task": "Add a settings screen",
-  "project_context": "Android application using Kotlin",
+  "project_name": "Sample app",
   "files": [
-    {"path": "app/src/main/MainActivity.kt", "size": 2048}
+    {"path": "src/main.py", "content": "import os\\n\\nclass App: pass\\n"}
   ]
 }
 ```
 
 ## Safety and roadmap
 
-The planning API accepts only a project-file manifest supplied by the caller; it does not read those files. Paths are validated as relative project paths. There is no arbitrary command execution or filesystem write capability in this milestone.
+Workspace inspection is request-scoped and read-only. It accepts relative project paths, rejects duplicates and parent-directory traversal, limits each file to 100 KB and each snapshot to 1 MB. It does not read or write the server's filesystem.
 
 Future execution must be restricted to an explicitly selected workspace and require approval for destructive or external actions, with authentication, audit logs, and rollback. Multi-agent delegation is reserved for genuinely large tasks.
