@@ -18,6 +18,13 @@ class ConversationStore:
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS agent_tasks (
+                    task_id TEXT PRIMARY KEY,
+                    plan_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
 
     def _connect(self):
         return sqlite3.connect(self.database_path)
@@ -39,3 +46,17 @@ class ConversationStore:
                 "INSERT INTO messages (conversation_id, role, content) VALUES (?, ?, ?)",
                 (conversation_id, role, content),
             )
+
+    def save_plan(self, plan: dict) -> None:
+        with self._connect() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO agent_tasks (task_id, plan_json) VALUES (?, ?)",
+                (plan["task_id"], json.dumps(plan)),
+            )
+
+    def get_plan(self, task_id: str) -> dict | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT plan_json FROM agent_tasks WHERE task_id=?", (task_id,)
+            ).fetchone()
+        return json.loads(row[0]) if row else None
