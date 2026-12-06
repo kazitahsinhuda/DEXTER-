@@ -61,6 +61,8 @@ async def create_code_proposal(provider, request: CodeProposalRequest) -> CodePr
         ensure_ascii=False,
     )
     answer = await provider.reply(prompt, [])
+    if len(answer.encode("utf-8")) > 1_000_000:
+        raise ValueError("The model response exceeds the 1 MB proposal limit")
     try:
         payload = json.loads(answer)
     except json.JSONDecodeError as exc:
