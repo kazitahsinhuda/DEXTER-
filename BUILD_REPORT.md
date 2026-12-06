@@ -1,18 +1,20 @@
-# Dexter Core — Build Report 002
+# Dexter Core — Build Report 003
 
-## Delivered in this milestone
-- `POST /v1/agent/plan`: creates a structured proposed coding plan from a task and caller-supplied project manifest.
-- `GET /v1/agent/tasks/{task_id}`: retrieves a saved plan.
-- SQLite persistence for plans.
-- Provider-backed planning for the configured OpenAI-compatible endpoint and deterministic mock planning for no-key development.
-- Project manifest path validation and filtering so a model cannot introduce paths absent from the supplied manifest.
-- GitHub Actions workflow for Python compile checks and unit tests.
+## Delivered
+- `POST /v1/workspace/inspect`: inspects a bounded snapshot of source files supplied in the request.
+- Reports file count, total bytes, directory structure, extensions, line counts, imports, declarations, and TODO/FIXME markers.
+- Rejects duplicate paths, absolute paths, parent-directory traversal, oversized files, and snapshots above 1 MB.
+- No direct filesystem access: only client-supplied file content is analyzed.
+- Added unit tests for workspace inspection and safety validation.
+
+## Version
+API version: 0.3.0.
 
 ## Safety boundary
-This milestone is planning-only. It does not read project files, write files, execute shell commands, install software, publish projects, or connect remotely. Every plan is marked `proposed` and `requires_approval=true`.
+This milestone is read-only and request-scoped. It does not connect to the user's phone or PC filesystem, persist source files, edit files, execute commands, install software, or publish builds.
 
-## Validation status
-The unit tests and CI workflow have been added. GitHub Actions must complete on the repository before this milestone can be marked CI-verified. No claim is made that the hosted workflow has passed yet.
+## Validation
+Tests have been committed and GitHub Actions is configured to run compile checks and unit tests. The latest workflow status must be checked before calling this milestone CI-verified.
 
 ## Next milestone
-Add a workspace service that can inspect files only inside a user-approved project root, then generate reviewable diffs. Applying a diff and running commands must remain separate approval-gated actions.
+Add a reviewable change-proposal engine that produces unified diffs against supplied source snapshots. Keep applying diffs and running tests as separate, approval-gated operations.
