@@ -1,18 +1,21 @@
 from fastapi import FastAPI, HTTPException
 
 from dexter.agent.planner import create_plan
+from dexter.agent.workspace import inspect_workspace
 from dexter.config import settings
 from dexter.providers.mock import MockProvider
 from dexter.providers.openai_compatible import OpenAICompatibleProvider
 from dexter.schemas import (
     AgentPlan,
     AgentPlanRequest,
+    WorkspaceInspection,
+    WorkspaceInspectRequest,
     ChatRequest,
     ChatResponse,
 )
 from dexter.storage.sqlite import ConversationStore
 
-app = FastAPI(title="Dexter Core", version="0.2.0")
+app = FastAPI(title="Dexter Core", version="0.3.0")
 store = ConversationStore(settings.database_path)
 
 
@@ -28,7 +31,7 @@ def make_provider():
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": "dexter-core", "version": "0.2.0"}
+    return {"status": "ok", "service": "dexter-core", "version": "0.3.0"}
 
 
 @app.post("/v1/chat", response_model=ChatResponse)
@@ -48,6 +51,12 @@ async def chat(request: ChatRequest):
         provider=provider.name,
         model=provider.model,
     )
+
+
+@app.post("/v1/workspace/inspect", response_model=WorkspaceInspection)
+async def inspect_project_workspace(request: WorkspaceInspectRequest):
+    """Inspect a bounded snapshot of files supplied by the client; no disk access."""
+    return inspect_workspace(request)
 
 
 @app.post("/v1/agent/plan", response_model=AgentPlan)
