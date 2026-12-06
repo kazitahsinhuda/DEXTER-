@@ -75,6 +75,7 @@ class MainActivity : Activity() {
         buildShell()
         render()
         if (apiBase.isNotBlank()) checkConnection(false)
+        projectTreeUri?.let { loadProjectFolder(it) }
     }
 
     private fun buildShell() {
