@@ -71,6 +71,8 @@ async def create_code_proposal(provider, request: CodeProposalRequest) -> CodePr
 
     if not isinstance(payload, dict) or not isinstance(payload.get("changes"), list):
         raise ValueError("The model returned an invalid code proposal structure")
+    if len(payload["changes"]) > 60:
+        raise ValueError("A proposal may contain at most 60 file changes")
     allowed = set(manifest)
     seen = set()
     changes = []
@@ -80,6 +82,8 @@ async def create_code_proposal(provider, request: CodeProposalRequest) -> CodePr
             raise ValueError("Each proposed change must be an object")
         path = item.get("path")
         content = item.get("content")
+        if not isinstance(path, str) or not path:
+            raise ValueError("Every proposed change needs a valid file path")
         rationale = item.get("rationale", "")
         if path not in allowed:
             if not request.allow_new_files:
