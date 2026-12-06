@@ -25,8 +25,15 @@ DECLARATION_PATTERN = re.compile(
 def inspect_file(file: WorkspaceFileContent) -> InspectedFile:
     content = file.content
     imports: list[str] = []
-    for pattern in IMPORT_PATTERNS:
-        imports.extend(pattern.findall(content))
+    for index, pattern in enumerate(IMPORT_PATTERNS):
+        matches = pattern.findall(content)
+        if index == 1:
+            for module, names in matches:
+                imports.append(module)
+                imports.extend(part.strip().split(" as ")[0] for part in names.split(","))
+        else:
+            for match in matches:
+                imports.extend(part.strip().split(" as ")[0] for part in match.split(","))
     declarations = DECLARATION_PATTERN.findall(content)
     suffix = file.path.rsplit(".", 1)[-1].lower() if "." in file.path.rsplit("/", 1)[-1] else ""
     return InspectedFile(
