@@ -11,6 +11,7 @@ class CodeProposalRequest(BaseModel):
     task: str = Field(min_length=3, max_length=8000)
     project_name: str = Field(default="Untitled project", min_length=1, max_length=120)
     files: list[WorkspaceFileContent] = Field(min_length=1, max_length=40)
+    allow_new_files: bool = False
 
     @model_validator(mode="after")
     def validate_manifest(self):
@@ -81,7 +82,12 @@ async def create_code_proposal(provider, request: CodeProposalRequest) -> CodePr
         content = item.get("content")
         rationale = item.get("rationale", "")
         if path not in allowed:
-            raise ValueError(f"Proposed path is not in the supplied manifest: {path}")
+            if not request.allow_new_files:
+                raise ValueError(f"Proposed path is not in the supplied manifest: {path}")
+            try:
+                WorkspaceFileContent(path=path, content=content)
+            except Exception as exc:
+                raise ValueError(f"Invalid new file path: {path}") from exc
         if path in seen:
             raise ValueError(f"Duplicate proposed path: {path}")
         if not isinstance(content, str) or len(content.encode("utf-8")) > 100_000:
@@ -92,7 +98,7 @@ async def create_code_proposal(provider, request: CodeProposalRequest) -> CodePr
         total_output_bytes += len(content.encode("utf-8"))
         if total_output_bytes > 500_000:
             raise ValueError("Total proposed output exceeds 500 KB")
-        before = manifest[path]
+        before = manifest.get(path, "")
         diff = "".join(difflib.unified_diff(
             before.splitlines(keepends=True),
             content.splitlines(keepends=True),
