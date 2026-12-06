@@ -14,6 +14,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.documentfile.provider.DocumentFile
@@ -160,7 +161,7 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(6), dp(8), dp(6))
             background = rounded(panel, 26)
         }
-        composerRow.addView(action("+", true) { openFiles() })
+        composerRow.addView(action("+", true) { showPlusMenu(it) })
         composer = EditText(this).apply {
             hint = "Message Dexter"
             setHintTextColor(muted)
@@ -258,6 +259,21 @@ class MainActivity : Activity() {
         }
         content.addView(space(12))
         content.addView(infoCard("Safety", "Dexter can only propose edits to selected files. Before applying, it checks that the files have not changed since the proposal was created."))
+    }
+
+    private fun showPlusMenu(anchor: View) {
+        val menu = PopupMenu(this, anchor)
+        menu.menu.add("Add project folder").setOnMenuItemClickListener { openFolder(); true }
+        menu.menu.add("Add individual files").setOnMenuItemClickListener { openFiles(); true }
+        menu.menu.add("New chat").setOnMenuItemClickListener {
+            messages.clear()
+            conversationId = ""
+            getSharedPreferences("dexter", MODE_PRIVATE).edit().remove("conversation_id").putString("messages", "[]").apply()
+            render()
+            true
+        }
+        menu.menu.add("Server settings").setOnMenuItemClickListener { showSettings(); true }
+        menu.show()
     }
 
     private fun sendChat() {
