@@ -48,6 +48,8 @@ class MainActivity : Activity() {
     private var composer: EditText? = null
     private var proposal: JSONObject? = null
     private var latestPlan: JSONObject? = null
+    private var teamReview: JSONObject? = null
+    private var currentTask = ""
     private val messages = mutableListOf<Pair<String, String>>()
     private val projectFiles = linkedMapOf<String, ProjectFile>()
     private val snapshotAtProposal = mutableMapOf<String, String>()
@@ -130,6 +132,7 @@ class MainActivity : Activity() {
     }
 
     private fun render() {
+        if (tab == "Build") currentTask = taskInput?.text?.toString() ?: currentTask
         content.removeAllViews()
         when (tab) {
             "Chat" -> renderChat()
@@ -180,6 +183,7 @@ class MainActivity : Activity() {
         content.addView(space(10))
         val task = EditText(this).apply {
             hint = "Example: Add touch controls to my Snake game..."
+            setText(currentTask)
             setHintTextColor(muted); setTextColor(textColor); textSize = 15f
             minLines = 3; maxLines = 6; gravity = Gravity.TOP
             setPadding(dp(12), dp(12), dp(12), dp(12)); background = rounded(panel, 14)
@@ -192,6 +196,8 @@ class MainActivity : Activity() {
         buttons.addView(action("Inspect", false) { runInspect() }, LinearLayout.LayoutParams(0, dp(46), 1f))
         buttons.addView(action("Generate code", true) { runProposal() }, LinearLayout.LayoutParams(0, dp(46), 1f))
         content.addView(buttons)
+        content.addView(space(6))
+        content.addView(action("Run 3-specialist team review", false) { runTeamReview() })
         content.addView(space(10))
         val scroll = ScrollView(this)
         val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -199,6 +205,14 @@ class MainActivity : Activity() {
             results.addView(infoCard("Plan", plan.optString("summary")))
             val steps = plan.optJSONArray("steps") ?: JSONArray()
             for (i in 0 until steps.length()) results.addView(label((i + 1).toString() + ". " + steps.optString(i), 13f, textColor))
+        }
+        teamReview?.let { team ->
+            results.addView(infoCard("Team review", team.optString("summary")))
+            val agents = team.optJSONArray("agents") ?: JSONArray()
+            for (i in 0 until agents.length()) {
+                val agent = agents.getJSONObject(i)
+                results.addView(infoCard(agent.optString("role"), agent.optString("response")))
+            }
         }
         proposal?.let { p ->
             results.addView(infoCard("Code proposal • " + p.optString("status"), p.optString("summary")))
@@ -286,6 +300,21 @@ class MainActivity : Activity() {
         request("POST", "/v1/agent/plan", body) { result, error ->
             if (error != null) toast("Plan failed: " + error)
             else { latestPlan = result; render() }
+        }
+    }
+
+    private fun runTeamReview() {
+        val task = taskInput?.text?.toString()?.trim().orEmpty()
+        if (task.length < 3) { toast("Describe the project task first."); return }
+        if (projectFiles.isEmpty()) { toast("Add a project folder or source files first."); return }
+        if (!requireConnection()) return
+        val files = JSONArray()
+        projectFiles.values.forEach { files.put(JSONObject().put("path", it.name).put("content", it.source)) }
+        val body = JSONObject().put("task", task).put("project_name", "My project")
+            .put("files", files).put("allow_new_files", projectTreeUri != null)
+        request("POST", "/v1/agent/team-review", body) { result, error ->
+            if (error != null) toast("Team review failed: " + error)
+            else { teamReview = result; render() }
         }
     }
 
