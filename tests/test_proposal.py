@@ -53,6 +53,14 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await create_code_proposal(provider, self.request())
 
+    async def test_rejects_oversized_model_response(self):
+        class OversizedProvider(FakeProvider):
+            async def reply(self, message, history):
+                return "x" * 1_000_001
+
+        with self.assertRaisesRegex(ValueError, "1 MB proposal limit"):
+            await create_code_proposal(OversizedProvider({}), self.request())
+
     async def test_mock_provider_cannot_fabricate_code(self):
         provider = FakeProvider({})
         provider.name = "mock"
