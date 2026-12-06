@@ -2,6 +2,8 @@ import unittest
 
 from dexter.agent.planner import create_plan
 from dexter.providers.mock import MockProvider
+from pydantic import ValidationError
+
 from dexter.schemas import AgentPlanRequest, ProjectFile
 
 
@@ -17,6 +19,10 @@ class AgentPlannerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(plan.requires_approval)
         self.assertEqual(plan.files_to_inspect, ["app/Main.kt"])
         self.assertEqual(plan.files_to_change, [])
+
+    def test_manifest_rejects_parent_directory_paths(self):
+        with self.assertRaises(ValidationError):
+            ProjectFile(path="../outside.txt", size=1)
 
     async def test_mock_plan_does_not_invent_paths(self):
         request = AgentPlanRequest(
