@@ -1,76 +1,108 @@
-# Dexter Core
+# Dexter
 
-Dexter is the core service for a personal AI assistant and coding agent.
+Dexter is a personal AI chat and coding assistant. This repository now contains both the backend and the Android app.
 
-## Current milestone: Reviewable code proposals
+## What the app can do
 
-The service provides:
-- A provider-neutral chat API and persistent conversation history.
-- A coding-agent planning endpoint that turns a task and supplied project manifest into a proposed plan.
-- A workspace inspection endpoint that analyzes a bounded snapshot of source files supplied by the client, including directories, imports, declarations, line counts, and TODO markers.
-- A code-proposal endpoint that asks the configured model for complete replacement contents, validates every changed path against the supplied manifest, and returns unified diffs.
-- Persistent proposal lookup by proposal ID.
-- Persistent task-plan lookup by task ID.
-- A mock provider for no-key development and a generic OpenAI-compatible provider adapter.
+- Chat with your configured AI model in a dark, ChatGPT-style interface.
+- Use voice dictation (through Android speech recognition).
+- Start a new chat and keep recent chat messages on the phone.
+- Choose a project folder or individual source files from your device.
+- Inspect the selected project files.
+- Ask Dexter to create a step-by-step plan.
+- Run a three-specialist review: Architect, Implementer, and Reviewer.
+- Generate code changes and view the exact diff before applying.
+- Approve or reject a proposal.
+- Apply approved changes to the selected Android document folder, including safe new files.
+- Check that existing files have not changed since the proposal was made; attempt rollback if a write fails.
 
-**Important:** inspection analyzes only file contents explicitly sent by the client; it does not have direct access to the phone or PC filesystem. Dexter does not yet apply proposed changes, run commands, publish builds, or delegate to multiple agents. Plans remain proposed and require approval.
+Dexter only reads the files selected in the app. The model cannot directly browse the phone. Code changes are applied locally by the Android app after you tap **Approve & apply**.
 
-## Run locally
+## Android APK
+
+The Android app source is in `app/`.
+
+Every push to `main` that changes the Android project starts the **Android APK** workflow. To build manually:
+
+```bash
+gradle --no-daemon :app:assembleDebug
+```
+
+The debug APK is created at:
+
+`app/build/outputs/apk/debug/app-debug.apk`
+
+On GitHub:
+1. Open the repository's **Actions** tab.
+2. Open the latest **Android APK** run.
+3. Wait for it to finish successfully.
+4. Download the `dexter-debug-apk` artifact.
+
+The APK is a debug build. A Play Store/release build still needs a private signing key.
+
+## Start Dexter Core
+
+The backend runs separately from the Android app. It is the part that holds the AI provider credentials.
+
+1. Copy `.env.example` to `.env`.
+2. Set your provider details:
+   - `DEXTER_PROVIDER=openai_compatible`
+   - `DEXTER_MODEL=your-model-name`
+   - `DEXTER_API_BASE_URL=https://your-provider/v1`
+   - `DEXTER_API_KEY=your-secret-key`
+3. Set `DEXTER_ACCESS_TOKEN` to a long random secret. The Android app uses this token to access the backend.
+4. Start the server:
 
 ```bash
 python -m venv .venv
 pip install -r requirements.txt
-uvicorn dexter.api.app:app --reload
+uvicorn dexter.api.app:app --host 0.0.0.0 --port 8000
 ```
 
-Open `http://127.0.0.1:8000/docs`.
+Or use Docker:
 
-## Configuration
+```bash
+docker compose up --build -d
+```
 
-Copy `.env.example` to `.env`. The default provider is `mock`, so the API can be tested without an API key. An OpenAI-compatible provider can be configured with `DEXTER_PROVIDER=openai_compatible`, `DEXTER_API_BASE_URL`, `DEXTER_API_KEY`, and `DEXTER_MODEL`.
+The backend health check is `/health`. Do not expose the service publicly without setting `DEXTER_ACCESS_TOKEN` and using HTTPS.
 
-The OpenAI-compatible adapter is a generic integration point; it is not yet a verified integration with OpenJarvis.
+## Connect the Android app
+
+Open Dexter → Settings (gear icon) and enter:
+- **Server address:** your backend URL, for example `http://192.168.1.20:8000` when the phone and computer are on the same trusted Wi-Fi network.
+- **Server access token:** the value of `DEXTER_ACCESS_TOKEN`.
+
+The AI provider key is never entered into the app and must never be placed in the Android source code.
 
 ## API
 
 - `GET /health`
+- `GET /v1/config`
 - `POST /v1/chat`
 - `POST /v1/workspace/inspect`
-- `POST /v1/agent/propose`
-- `GET /v1/agent/proposals/{proposal_id}`
 - `POST /v1/agent/plan`
 - `GET /v1/agent/tasks/{task_id}`
+- `POST /v1/agent/team-review`
+- `GET /v1/agent/team-review/{team_id}`
+- `POST /v1/agent/propose`
+- `GET /v1/agent/proposals/{proposal_id}`
+- `POST /v1/agent/proposals/{proposal_id}/approve`
+- `POST /v1/agent/proposals/{proposal_id}/reject`
+- `POST /v1/agent/proposals/{proposal_id}/applied`
 
-Example code proposal request (requires a configured language-model provider):
+All `/v1/*` routes require a bearer token when `DEXTER_ACCESS_TOKEN` is set.
 
-```json
-{
-  "task": "Add a friendly greeting to the app",
-  "project_name": "Sample app",
-  "files": [
-    {"path": "src/main.py", "content": "def main():\\n    pass\\n"}
-  ]
-}
-```
+## Current limits
 
-The response includes a proposal ID, summary, proposed file contents, and unified diff. Retrieve it later with `GET /v1/agent/proposals/{proposal_id}`.
+- Up to 40 source files and 500 KB per code proposal.
+- Individual source files are limited to 100 KB.
+- Folder import scans common programming/text extensions.
+- Team review is three specialist passes using the same configured provider/model; it is not three separately hosted AI services.
+- The app does not run arbitrary shell commands or automatically publish projects.
+- The OpenAI-compatible provider is generic; specific provider compatibility depends on that provider's API implementation.
+- The app currently targets Android 7.0+ (API 24).
 
-Example workspace inspection request:
+## Development status
 
-```json
-{
-  "project_name": "Sample app",
-  "files": [
-    {"path": "src/main.py", "content": "import os\
-\
-class App: pass\
-"}
-  ]
-}
-```
-
-## Safety and roadmap
-
-Workspace inspection and code proposals are request-scoped and read-only. Proposals are stored for review, are never applied by the API, and are limited to paths in the supplied manifest. Both endpoints accept relative project paths and reject duplicates and parent-directory traversal. Workspace inspection limits each file to 100 KB and each snapshot to 1 MB; code proposals accept up to 40 files and 500 KB total. It does not read or write the server's filesystem.
-
-Future execution must be restricted to an explicitly selected workspace and require approval for destructive or external actions, with authentication, audit logs, and rollback. Multi-agent delegation is reserved for genuinely large tasks.
+The backend has automated Python tests. The Android workflow compiles the app and publishes a downloadable debug APK artifact. Keep the AI key and access token private.
