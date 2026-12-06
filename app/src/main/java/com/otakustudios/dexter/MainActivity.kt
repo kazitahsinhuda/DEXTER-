@@ -383,11 +383,34 @@ class MainActivity : Activity() {
             .setMessage("Dexter will replace " + changes.length() + " selected file(s). Original contents are checked first and kept for rollback.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Approve & apply") { _, _ ->
-                request("POST", "/v1/agent/proposals/" + id + "/approve", JSONObject()) { approved, error ->
-                    if (error != null) toast("Approval failed: " + error)
-                    else applyLocalFiles(approved ?: p)
+                try {
+                    validateProposalFiles(p)
+                    request("POST", "/v1/agent/proposals/" + id + "/approve", JSONObject()) { approved, error ->
+                        if (error != null) toast("Approval failed: " + error)
+                        else applyLocalFiles(approved ?: p)
+                    }
+                } catch (e: Exception) {
+                    toast("Nothing was approved or changed: " + e.message)
                 }
             }.show()
+    }
+
+    private fun validateProposalFiles(p: JSONObject) {
+        val changes = p.optJSONArray("changes") ?: JSONArray()
+        for (i in 0 until changes.length()) {
+            val change = changes.getJSONObject(i)
+            val name = change.getString("path")
+            val file = projectFiles[name]
+            if (file != null) {
+                val expected = snapshotAtProposal[name] ?: error("Original snapshot missing: " + name)
+                val current = contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Cannot read " + name)
+                if (current != expected) error(name + " changed since the proposal. Generate a fresh proposal.")
+            } else {
+                if (projectTreeUri == null) error("New files require a selected project folder.")
+                if (name.startsWith("/") || name.split("/").any { it == ".." || it.isBlank() }) error("Unsafe new file path: " + name)
+            }
+        }
     }
 
     private fun applyLocalFiles(approved: JSONObject) {
@@ -476,6 +499,7 @@ class MainActivity : Activity() {
                     if (child.isDirectory) walk(child, prefix + child.name + "/")
                     else {
                         val name = child.name ?: return@forEach
+                        if (child.isDirectory && name in setOf(".git", "node_modules", "build", ".gradle", ".venv", "venv", "__pycache__")) return@forEach
                         val ext = name.substringAfterLast(".", "").lowercase()
                         val allowed = setOf("py", "kt", "java", "js", "ts", "tsx", "jsx", "html", "css", "json", "xml", "md", "txt", "yml", "yaml", "toml", "gradle", "kts", "properties", "sh", "c", "h", "cpp", "cs", "lua", "rb", "go", "rs")
                         if (ext !in allowed || child.length() > 100_000L) return@forEach
@@ -539,13 +563,17 @@ class MainActivity : Activity() {
             for (uri in uris) {
                 try {
                     val name = queryName(uri)
-                    val source = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: continue
+                    val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: continue
+                    if (bytes.size > 100_000) continue
+                    val source = bytes.toString(Charsets.UTF_8)
                     loaded.add(ProjectFile(name, uri, source))
                 } catch (_: Exception) {}
             }
             main.post {
                 loaded.forEach { file ->
-                    if (projectFiles.containsKey(file.name)) toast("Skipped duplicate filename: " + file.name)
+                    val total = projectFiles.values.sumOf { it.source.toByteArray().size }
+                    if (projectFiles.size >= 40 || total + file.source.toByteArray().size > 500_000) toast("Skipped file due to project size limits: " + file.name)
+                    else if (projectFiles.containsKey(file.name)) toast("Skipped duplicate filename: " + file.name)
                     else projectFiles[file.name] = file
                 }
                 render()
