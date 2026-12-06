@@ -25,6 +25,13 @@ class ConversationStore:
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS agent_proposals (
+                    proposal_id TEXT PRIMARY KEY,
+                    proposal_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
 
     def _connect(self):
         return sqlite3.connect(self.database_path)
@@ -58,5 +65,20 @@ class ConversationStore:
         with self._connect() as db:
             row = db.execute(
                 "SELECT plan_json FROM agent_tasks WHERE task_id=?", (task_id,)
+            ).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def save_proposal(self, proposal: dict) -> None:
+        with self._connect() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO agent_proposals (proposal_id, proposal_json) VALUES (?, ?)",
+                (proposal["proposal_id"], json.dumps(proposal)),
+            )
+
+    def get_proposal(self, proposal_id: str) -> dict | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT proposal_json FROM agent_proposals WHERE proposal_id=?",
+                (proposal_id,),
             ).fetchone()
         return json.loads(row[0]) if row else None
