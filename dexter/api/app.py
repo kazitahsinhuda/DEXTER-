@@ -95,6 +95,8 @@ async def plan_agent_task(request: AgentPlanRequest):
         plan = await create_plan(provider, request)
         store.save_plan(plan.model_dump())
         return plan
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
