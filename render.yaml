@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: dexter-core
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DEXTER_PROVIDER
+        value: openai_compatible
+      - key: DEXTER_MODEL
+        sync: false
+      - key: DEXTER_API_BASE_URL
+        sync: false
+      - key: DEXTER_API_KEY
+        sync: false
+      - key: DEXTER_ACCESS_TOKEN
+        sync: false
+      - key: DEXTER_DATABASE_PATH
+        value: /tmp/dexter.sqlite3
