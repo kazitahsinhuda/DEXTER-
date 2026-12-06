@@ -1,0 +1,75 @@
+import json
+import unittest
+
+from pydantic import ValidationError
+
+from dexter.agent.proposal import CodeProposalRequest, create_code_proposal
+
+
+class FakeProvider:
+    name = "test-provider"
+    model = "test-model"
+
+    def __init__(self, payload):
+        self.payload = payload
+
+    async def reply(self, message, history):
+        return json.dumps(self.payload)
+
+
+class ProposalTests(unittest.IsolatedAsyncioTestCase):
+    def request(self):
+        return CodeProposalRequest(
+            task="Add a greeting",
+            files=[{"path": "app.py", "content": "def main():\n    pass\n"}],
+        )
+
+    async def test_creates_reviewable_diff_without_applying(self):
+        provider = FakeProvider({
+            "summary": "Add a greeting function",
+            "changes": [{
+                "path": "app.py",
+                "rationale": "Implement the requested output.",
+                "content": "def main():\n    print('Hello')\n",
+            }],
+        })
+        proposal = await create_code_proposal(provider, self.request())
+        self.assertEqual(proposal.status, "proposed")
+        self.assertTrue(proposal.requires_approval)
+        self.assertFalse(proposal.applied)
+        self.assertEqual(proposal.changes[0].path, "app.py")
+        self.assertIn("-    pass", proposal.changes[0].unified_diff)
+        self.assertIn("+    print", proposal.changes[0].unified_diff)
+
+    async def test_rejects_model_path_not_in_manifest(self):
+        provider = FakeProvider({
+            "summary": "Unsafe",
+            "changes": [{
+                "path": "../outside.py",
+                "rationale": "bad",
+                "content": "unsafe",
+            }],
+        })
+        with self.assertRaises(ValueError):
+            await create_code_proposal(provider, self.request())
+
+    async def test_mock_provider_cannot_fabricate_code(self):
+        provider = FakeProvider({})
+        provider.name = "mock"
+        with self.assertRaisesRegex(ValueError, "cannot generate real code"):
+            await create_code_proposal(provider, self.request())
+
+    def test_rejects_duplicate_paths_and_large_snapshots(self):
+        with self.assertRaises(ValidationError):
+            CodeProposalRequest(task="Change it", files=[
+                {"path": "same.py", "content": "a"},
+                {"path": "same.py", "content": "b"},
+            ])
+        with self.assertRaises(ValidationError):
+            CodeProposalRequest(task="Change it", files=[
+                {"path": "large.py", "content": "x" * 500_001},
+            ])
+
+
+if __name__ == "__main__":
+    unittest.main()
