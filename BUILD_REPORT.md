@@ -24,7 +24,7 @@
 
 - Python CI run 47678901938 passed: compile checks and 20 unit tests.
 - Android CI run 47678846749 passed: Gradle compiled the app and uploaded the dexter-debug-apk artifact.
-- Android artifact: dexter-debug-apk, approximately 846 KB, available from the linked Actions run.
+- Android artifact: dexter-debug-apk, approximately 846 KB, available from the linked Actions run. The APK was also downloaded and verified as a valid Android package.
 
 ## Important boundaries
 
