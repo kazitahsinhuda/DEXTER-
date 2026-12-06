@@ -2,9 +2,15 @@
 
 Dexter is the core service for a personal AI assistant and coding agent.
 
-## Current milestone: Core scaffold
+## Current milestone: Chat + coding-task planning
 
-This first commit establishes a small, provider-neutral chat API and persistent conversation history. It deliberately does **not** execute shell commands or edit project files yet.
+The service provides:
+- A provider-neutral chat API and persistent conversation history.
+- A coding-agent planning endpoint that turns a task and supplied project manifest into a proposed plan.
+- Persistent task-plan lookup by task ID.
+- A mock provider for no-key development and a generic OpenAI-compatible provider adapter.
+
+**Important:** planning is not execution. Dexter does not yet inspect local files, edit project files, run commands, publish builds, or delegate to multiple agents. A plan is always marked as proposed and requires approval.
 
 ## Run locally
 
@@ -26,10 +32,24 @@ The OpenAI-compatible adapter is a generic integration point; it is not yet a ve
 ## API
 
 - `GET /health`
-- `POST /v1/chat` with `{"message":"Hello","conversation_id":null}`
+- `POST /v1/chat`
+- `POST /v1/agent/plan`
+- `GET /v1/agent/tasks/{task_id}`
+
+Example plan request:
+
+```json
+{
+  "task": "Add a settings screen",
+  "project_context": "Android application using Kotlin",
+  "files": [
+    {"path": "app/src/main/MainActivity.kt", "size": 2048}
+  ]
+}
+```
 
 ## Safety and roadmap
 
-No arbitrary command execution, filesystem editing, publishing, remote-control channel, or multi-agent team orchestration is included in this milestone. Those capabilities require workspace boundaries, explicit approvals, authentication, audit logs, and rollback.
+The planning API accepts only a project-file manifest supplied by the caller; it does not read those files. Paths are validated as relative project paths. There is no arbitrary command execution or filesystem write capability in this milestone.
 
-See [BUILD_REPORT.md](BUILD_REPORT.md).
+Future execution must be restricted to an explicitly selected workspace and require approval for destructive or external actions, with authentication, audit logs, and rollback. Multi-agent delegation is reserved for genuinely large tasks.
