@@ -459,6 +459,10 @@ class MainActivity : Activity() {
                 try { DocumentFile.fromSingleUri(this, file.uri)?.delete() } catch (_: Exception) {}
                 projectFiles.remove(file.name)
             }
+            request("POST", "/v1/agent/proposals/" + approved.optString("proposal_id") + "/reject", JSONObject()) { rejected, _ ->
+                if (rejected != null) proposal = rejected
+                render()
+            }
             toast("Apply stopped and rollback attempted: " + e.message)
         }
     }
