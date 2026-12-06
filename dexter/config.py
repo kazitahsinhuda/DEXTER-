@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     api_base_url: str = ""
     api_key: str = ""
     database_path: str = "./dexter.sqlite3"
+    access_token: str = ""
 
     model_config = SettingsConfigDict(env_prefix="DEXTER_", env_file=".env", extra="ignore")
 
