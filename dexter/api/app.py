@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException
 
-from dexter.agent.planner import create_plan\nfrom dexter.agent.proposal import CodeProposal, CodeProposalRequest, create_code_proposal
+from dexter.agent.planner import create_plan
+from dexter.agent.proposal import CodeProposal, CodeProposalRequest, create_code_proposal
 from dexter.agent.workspace import inspect_workspace
 from dexter.config import settings
 from dexter.providers.mock import MockProvider
