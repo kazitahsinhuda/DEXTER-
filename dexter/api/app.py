@@ -1,4 +1,7 @@
-from fastapi import FastAPI, HTTPException
+import hmac
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from dexter.agent.planner import create_plan
 from dexter.agent.proposal import CodeProposal, CodeProposalRequest, create_code_proposal
@@ -30,6 +33,16 @@ def make_provider():
     raise ValueError(f"Unknown provider: {settings.provider}")
 
 
+@app.middleware("http")
+async def optional_bearer_auth(request: Request, call_next):
+    if settings.access_token and request.url.path.startswith("/v1/"):
+        supplied = request.headers.get("Authorization", "")
+        expected = "Bearer " + settings.access_token
+        if not hmac.compare_digest(supplied, expected):
+            return JSONResponse(status_code=401, content={"detail": "Invalid or missing Dexter access token"})
+    return await call_next(request)
+
+
 @app.get("/v1/config")
 async def public_config():
     """Return safe client configuration without exposing credentials."""
@@ -38,6 +51,7 @@ async def public_config():
         "version": "0.5.0",
         "provider": settings.provider,
         "model": settings.model,
+        "authentication_required": bool(settings.access_token),
         "features": ["chat", "planning", "workspace-inspection", "code-proposals", "proposal-approval"],
     }
 
