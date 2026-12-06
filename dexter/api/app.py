@@ -53,7 +53,7 @@ async def public_config():
         "provider": settings.provider,
         "model": settings.model,
         "authentication_required": bool(settings.access_token),
-        "features": ["chat", "planning", "workspace-inspection", "code-proposals", "proposal-approval"],
+        "features": ["chat", "planning", "workspace-inspection", "code-proposals", "team-review", "proposal-approval"],
     }
 
 
