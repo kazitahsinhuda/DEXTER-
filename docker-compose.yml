@@ -1,0 +1,15 @@
+services:
+  dexter-core:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      DEXTER_DATABASE_PATH: /data/dexter.sqlite3
+    volumes:
+      - dexter-data:/data
+    restart: unless-stopped
+
+volumes:
+  dexter-data:
