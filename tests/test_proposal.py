@@ -41,6 +41,37 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("-    pass", proposal.changes[0].unified_diff)
         self.assertIn("+    print", proposal.changes[0].unified_diff)
 
+
+    async def test_allows_safe_new_file_only_when_enabled(self):
+        provider = FakeProvider({
+            "summary": "Add a helper module",
+            "changes": [{
+                "path": "helpers/math_tools.py",
+                "rationale": "Keep helper logic separate.",
+                "content": "def add(a, b): return a + b\n",
+            }],
+        })
+        request = CodeProposalRequest(
+            task="Add helper module",
+            allow_new_files=True,
+            files=[{"path": "main.py", "content": "print('ready')\n"}],
+        )
+        proposal = await create_code_proposal(provider, request)
+        self.assertEqual(proposal.changes[0].path, "helpers/math_tools.py")
+        self.assertIn("+def add", proposal.changes[0].unified_diff)
+
+    async def test_rejects_unsafe_new_file_path(self):
+        provider = FakeProvider({
+            "summary": "Unsafe",
+            "changes": [{"path": "../outside.py", "rationale": "bad", "content": "bad"}],
+        })
+        request = CodeProposalRequest(
+            task="Add unsafe file", allow_new_files=True,
+            files=[{"path": "main.py", "content": ""}],
+        )
+        with self.assertRaises(ValueError):
+            await create_code_proposal(provider, request)
+
     async def test_rejects_model_path_not_in_manifest(self):
         provider = FakeProvider({
             "summary": "Unsafe",
