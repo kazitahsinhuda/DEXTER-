@@ -496,10 +496,13 @@ class MainActivity : Activity() {
             val rootDoc = DocumentFile.fromTreeUri(this, uri)
             fun walk(folder: DocumentFile, prefix: String) {
                 folder.listFiles().forEach { child ->
-                    if (child.isDirectory) walk(child, prefix + child.name + "/")
-                    else {
-                        val name = child.name ?: return@forEach
-                        if (child.isDirectory && name in setOf(".git", "node_modules", "build", ".gradle", ".venv", "venv", "__pycache__")) return@forEach
+                    val childName = child.name ?: return@forEach
+                    if (child.isDirectory) {
+                        if (childName !in setOf(".git", "node_modules", "build", ".gradle", ".venv", "venv", "__pycache__")) {
+                            walk(child, prefix + childName + "/")
+                        }
+                    } else {
+                        val name = childName
                         val ext = name.substringAfterLast(".", "").lowercase()
                         val allowed = setOf("py", "kt", "java", "js", "ts", "tsx", "jsx", "html", "css", "json", "xml", "md", "txt", "yml", "yaml", "toml", "gradle", "kts", "properties", "sh", "c", "h", "cpp", "cs", "lua", "rb", "go", "rs")
                         if (ext !in allowed || child.length() > 100_000L) return@forEach
