@@ -1,4 +1,6 @@
-from pydantic import BaseModel, Field
+from pathlib import PurePosixPath
+
+from pydantic import BaseModel, Field, field_validator
 
 
 class ChatRequest(BaseModel):
@@ -16,6 +18,16 @@ class ChatResponse(BaseModel):
 class ProjectFile(BaseModel):
     path: str = Field(min_length=1, max_length=500)
     size: int = Field(ge=0, le=100_000_000)
+
+    @field_validator("path")
+    @classmethod
+    def path_must_be_relative_and_safe(cls, value: str) -> str:
+        if "\\" in value:
+            raise ValueError("Use forward slashes in project paths")
+        path = PurePosixPath(value)
+        if path.is_absolute() or ".." in path.parts or value in {".", ""}:
+            raise ValueError("Project paths must stay inside the project root")
+        return value
 
 
 class AgentPlanRequest(BaseModel):
