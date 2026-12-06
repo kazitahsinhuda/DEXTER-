@@ -16,7 +16,7 @@ from dexter.schemas import (
 )
 from dexter.storage.sqlite import ConversationStore
 
-app = FastAPI(title="Dexter Core", version="0.3.0")
+app = FastAPI(title="Dexter Core", version="0.4.0")
 store = ConversationStore(settings.database_path)
 
 
@@ -32,7 +32,7 @@ def make_provider():
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": "dexter-core", "version": "0.3.0"}
+    return {"status": "ok", "service": "dexter-core", "version": "0.4.0"}
 
 
 @app.post("/v1/chat", response_model=ChatResponse)
