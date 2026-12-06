@@ -67,6 +67,19 @@ docker compose up --build -d
 
 The backend health check is `/health`. Do not expose the service publicly without setting `DEXTER_ACCESS_TOKEN` and using HTTPS.
 
+## Deploy from your phone
+
+The repository includes a `render.yaml` blueprint for a small Render web service.
+
+1. Open Render in your phone browser and sign in.
+2. Choose **New → Blueprint** and connect this GitHub repository.
+3. Review the `dexter-core` service.
+4. Fill in the provider model, OpenAI-compatible API base URL, provider API key, and a long random `DEXTER_ACCESS_TOKEN`.
+5. Deploy. Copy the generated HTTPS service URL.
+6. In the Android app, open Settings and paste the service URL and the same access token.
+
+The free service uses temporary storage, so saved conversations and proposals may be cleared when the service restarts. For durable history, use a persistent database/storage service. Keep the provider key and access token private.
+
 ## Connect the Android app
 
 Open Dexter → Settings (gear icon) and enter:
