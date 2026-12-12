@@ -398,7 +398,6 @@ class MainActivity : Activity() {
     }
 
     private fun openSavedConversation(index: Int) {
-        saveCurrentConversation()
         val record = savedConversations.getOrNull(index) ?: return
         messages.clear()
         val array = record.optJSONArray("messages") ?: JSONArray()
