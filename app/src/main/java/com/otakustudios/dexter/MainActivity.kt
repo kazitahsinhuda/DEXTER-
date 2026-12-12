@@ -3,6 +3,8 @@ package com.otakustudios.dexter
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.ClipboardManager
+import android.content.ClipData
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
@@ -733,14 +735,36 @@ class MainActivity : Activity() {
         return card
     }
 
-    private fun codeBlock(body: String): View = TextView(this).apply {
-        text = body
-        textSize = 11f
-        typeface = Typeface.MONOSPACE
-        setTextColor(0xFFE0E0E0.toInt())
-        setPadding(dp(12), dp(12), dp(12), dp(12))
-        background = rounded(0xFF171717.toInt(), 10)
-        val lp = LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = dp(8); layoutParams = lp
+    private fun codeBlock(body: String): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(10))
+            background = rounded(0xFF171717.toInt(), 10)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(label("CODE", 11f, muted, true), LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(action("Copy code", true) {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Dexter code", body))
+            toast("Code copied. Paste it wherever you need.")
+        })
+        card.addView(header)
+        val source = TextView(this).apply {
+            text = body
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(0xFFE0E0E0.toInt())
+            setPadding(dp(4), dp(10), dp(4), dp(4))
+            setTextIsSelectable(true)
+        }
+        card.addView(source)
+        val lp = LinearLayout.LayoutParams(-1, -2)
+        lp.bottomMargin = dp(8)
+        card.layoutParams = lp
+        return card
     }
 
     private fun label(value: String, size: Float, color: Int, bold: Boolean = false): TextView =
