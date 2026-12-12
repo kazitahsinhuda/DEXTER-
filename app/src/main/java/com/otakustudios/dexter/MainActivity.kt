@@ -207,7 +207,7 @@ class MainActivity : Activity() {
         buttons.addView(action("Generate code", true) { runProposal() }, LinearLayout.LayoutParams(0, dp(46), 1f))
         content.addView(buttons)
         content.addView(space(6))
-        content.addView(action("Run 3-specialist team review", false) { runTeamReview() })
+        content.addView(action("Run 5-specialist engineering review", false) { runTeamReview() })
         content.addView(space(10))
         val scroll = ScrollView(this)
         val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
