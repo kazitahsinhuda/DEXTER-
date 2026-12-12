@@ -21,7 +21,7 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
     def request(self):
         return CodeProposalRequest(
             task="Add a greeting",
-            files=[{"path": "app.py", "content": "def main():\\n    pass\\n"}],
+            files=[{"path": "app.py", "content": "def main():\n    pass\n"}],
         )
 
     async def test_creates_reviewable_diff_without_applying(self):
@@ -30,7 +30,7 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
             "changes": [{
                 "path": "app.py",
                 "rationale": "Implement the requested output.",
-                "content": "def main():\\n    print('Hello')\\n",
+                "content": "def main():\n    print('Hello')\n",
             }],
         })
         proposal = await create_code_proposal(provider, self.request())
@@ -49,11 +49,11 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
             "changes": [{
                 "path": "src/main.py",
                 "rationale": "Create the application entry point.",
-                "content": "def main():\\n    print('Hello from Dexter')\\n\\nif __name__ == '__main__':\\n    main()\\n",
+                "content": "def main():\n    print('Hello from Dexter')\n\nif __name__ == '__main__':\n    main()\n",
             }, {
                 "path": "README.md",
                 "rationale": "Document how to run the starter project.",
-                "content": "# New project\\n\\nRun `python src/main.py`.\\n",
+                "content": "# New project\n\nRun `python src/main.py`.\n",
             }],
         })
         request = CodeProposalRequest(
@@ -72,13 +72,13 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
             "changes": [{
                 "path": "helpers/math_tools.py",
                 "rationale": "Keep helper logic separate.",
-                "content": "def add(a, b): return a + b\\n",
+                "content": "def add(a, b): return a + b\n",
             }],
         })
         request = CodeProposalRequest(
             task="Add helper module",
             allow_new_files=True,
-            files=[{"path": "main.py", "content": "print('ready')\\n"}],
+            files=[{"path": "main.py", "content": "print('ready')\n"}],
         )
         proposal = await create_code_proposal(provider, request)
         self.assertEqual(proposal.changes[0].path, "helpers/math_tools.py")
@@ -107,6 +107,34 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         })
         with self.assertRaises(ValueError):
             await create_code_proposal(provider, self.request())
+
+    async def test_large_workspace_is_reduced_before_calling_provider(self):
+        provider = FakeProvider({
+            "summary": "Update the app entry point",
+            "changes": [{
+                "path": "src/main.py",
+                "rationale": "Implement the requested change.",
+                "content": "print('updated')\\n",
+            }],
+        })
+        files = [
+            {"path": "README.md", "content": "# Project\\n"},
+            {"path": "src/main.py", "content": "print('original')\\n"},
+        ]
+        files.extend(
+            {"path": f"docs/archive-{index}.txt", "content": "x" * 90_000}
+            for index in range(10)
+        )
+        request = CodeProposalRequest(
+            task="Update the app entry point",
+            files=files,
+            allow_new_files=False,
+        )
+        proposal = await create_code_proposal(provider, request)
+        self.assertEqual(proposal.changes[0].path, "src/main.py")
+        self.assertIn('"included_file_count": 2', provider.last_message)
+        self.assertIn("docs/archive-", provider.last_message)
+        self.assertLess(len(provider.last_message), 130_000)
 
     async def test_rejects_oversized_model_response(self):
         class OversizedProvider(FakeProvider):
@@ -160,7 +188,7 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
                     "changes": [{
                         "path": "main.py",
                         "rationale": "Implement the requested app.",
-                        "content": "print('ready')\\n",
+                        "content": "print('ready')\n",
                     }],
                 })
 
