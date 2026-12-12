@@ -362,6 +362,11 @@ class MainActivity : Activity() {
                         savedConversations.add(old)
                     }
                 }
+                // Persist the migrated list immediately so the legacy transcript is
+                // not dependent on the user sending another message first.
+                prefs.edit()
+                    .putString("conversations", JSONArray(savedConversations).toString())
+                    .apply()
             }
         } catch (_: Exception) { savedConversations.clear() }
     }
