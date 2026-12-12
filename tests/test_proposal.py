@@ -139,6 +139,40 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("docs/archive-", provider.last_message)
         self.assertLess(len(provider.last_message), 130_000)
 
+    async def test_retries_provider_413_with_smaller_context(self):
+        class RetryingProvider(FakeProvider):
+            def __init__(self, payload):
+                super().__init__(payload)
+                self.prompt_sizes = []
+
+            async def reply(self, message, history):
+                self.prompt_sizes.append(len(message))
+                if len(self.prompt_sizes) < 3:
+                    raise RuntimeError("upstream rejected request (HTTP 413)")
+                return json.dumps(self.payload)
+
+        provider = RetryingProvider({
+            "summary": "Update the entry point",
+            "changes": [{
+                "path": "main.py",
+                "rationale": "Apply the requested change.",
+                "content": "print('updated')\\n",
+            }],
+        })
+        request = CodeProposalRequest(
+            task="Update the entry point",
+            files=[
+                {"path": "main.py", "content": "print('old')\\n"},
+                {"path": "docs/large-a.txt", "content": "a" * 20_000},
+                {"path": "docs/large-b.txt", "content": "b" * 20_000},
+            ],
+        )
+        proposal = await create_code_proposal(provider, request)
+        self.assertEqual(proposal.changes[0].path, "main.py")
+        self.assertEqual(len(provider.prompt_sizes), 3)
+        self.assertGreater(provider.prompt_sizes[0], provider.prompt_sizes[1])
+        self.assertGreater(provider.prompt_sizes[1], provider.prompt_sizes[2])
+
     async def test_rejects_oversized_model_response(self):
         class OversizedProvider(FakeProvider):
             async def reply(self, message, history):
@@ -212,6 +246,8 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         from dexter.providers.openai_compatible import OpenAICompatibleProvider
 
         class FakeResponse:
+            status_code = 200
+
             def raise_for_status(self):
                 pass
 
