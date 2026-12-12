@@ -31,6 +31,23 @@ class ConversationStoreTests(unittest.TestCase):
             store.save_team(team)
             self.assertEqual(store.get_team("team-1"), team)
 
+    def test_history_keeps_recent_messages_in_chronological_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ConversationStore(str(Path(directory) / "dexter.sqlite3"))
+            for index in range(5):
+                store.add("conversation-1", "user", f"message-{index}")
+            history = store.history("conversation-1", limit=3)
+            self.assertEqual(
+                [item["content"] for item in history],
+                ["message-2", "message-3", "message-4"],
+            )
+
+    def test_history_limit_is_bounded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ConversationStore(str(Path(directory) / "dexter.sqlite3"))
+            store.add("conversation-1", "user", "only-message")
+            self.assertEqual(len(store.history("conversation-1", limit=100000)), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
