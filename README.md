@@ -8,6 +8,7 @@ Dexter is a personal AI chat and coding assistant. This repository now contains 
 - Use voice dictation (through Android speech recognition).
 - Start a new chat and keep recent chat messages on the phone.
 - Choose a project folder or individual source files from your device.
+- Start a project from an empty folder; Dexter can create nested folders and new files after you approve the proposal.
 - Inspect the selected project files.
 - Ask Dexter to create a step-by-step plan.
 - Run a five-pass engineering review: Architect, Platform Engineer, Implementer, QA & Test Engineer, and Security & Production Reviewer (five specialist passes using the configured model).
@@ -131,11 +132,12 @@ All `/v1/*` routes require a bearer token when `DEXTER_ACCESS_TOKEN` is set.
 
 ## Current limits
 
-- Up to 40 source files and 500 KB per code proposal.
-- Individual source files are limited to 100 KB.
+- Up to 100 source files and 1 MB of supplied source per code proposal; individual files are limited to 100 KB.
+- A proposal can create up to 80 files and 1 MB of generated source. Large codebases should be built in focused stages so the model receives the relevant modules without an oversized prompt.
+- Dexter can write new files and create their parent folders inside the project folder you explicitly grant through Android’s folder picker. It cannot write elsewhere on the phone.
 - Folder import scans common programming/text extensions.
 - Team review is five specialist passes using the same configured provider/model; it is not five separately hosted AI services.
-- The app does not run arbitrary shell commands or automatically publish projects.
+- The app does not yet run arbitrary shell commands, compile/test every generated project on-device, or automatically publish projects. Build and test execution is a separate capability; generated changes remain reviewable and require your approval.
 - OpenJarvis is supported through its OpenAI-compatible chat-completions API. Other providers may also work if they implement the same API.
 - The app currently targets Android 7.0+ (API 24).
 

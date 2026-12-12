@@ -42,6 +42,30 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("+    print", proposal.changes[0].unified_diff)
 
 
+
+    async def test_can_create_a_project_from_an_empty_folder_snapshot(self):
+        provider = FakeProvider({
+            "summary": "Create a starter Python project",
+            "changes": [{
+                "path": "src/main.py",
+                "rationale": "Create the application entry point.",
+                "content": "def main():\n    print('Hello from Dexter')\n\nif __name__ == '__main__':\n    main()\n",
+            }, {
+                "path": "README.md",
+                "rationale": "Document how to run the starter project.",
+                "content": "# New project\n\nRun `python src/main.py`.\n",
+            }],
+        })
+        request = CodeProposalRequest(
+            task="Create a starter Python project",
+            project_name="New project",
+            files=[],
+            allow_new_files=True,
+        )
+        proposal = await create_code_proposal(provider, request)
+        self.assertEqual({item.path for item in proposal.changes}, {"src/main.py", "README.md"})
+        self.assertTrue(proposal.requires_approval)
+
     async def test_allows_safe_new_file_only_when_enabled(self):
         provider = FakeProvider({
             "summary": "Add a helper module",
@@ -87,9 +111,9 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_oversized_model_response(self):
         class OversizedProvider(FakeProvider):
             async def reply(self, message, history):
-                return "x" * 1_000_001
+                return "x" * 2_000_001
 
-        with self.assertRaisesRegex(ValueError, "1 MB proposal limit"):
+        with self.assertRaisesRegex(ValueError, "2 MB proposal limit"):
             await create_code_proposal(OversizedProvider({}), self.request())
 
     async def test_mock_provider_cannot_fabricate_code(self):
@@ -97,6 +121,10 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         provider.name = "mock"
         with self.assertRaisesRegex(ValueError, "cannot generate real code"):
             await create_code_proposal(provider, self.request())
+
+    def test_empty_snapshot_requires_new_file_permission(self):
+        with self.assertRaisesRegex(ValidationError, "allow_new_files"):
+            CodeProposalRequest(task="Create a project", files=[], allow_new_files=False)
 
     def test_rejects_duplicate_paths_and_large_snapshots(self):
         with self.assertRaises(ValidationError):
@@ -106,7 +134,7 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
             ])
         with self.assertRaises(ValidationError):
             CodeProposalRequest(task="Change it", files=[
-                {"path": "large.py", "content": "x" * 500_001},
+                *[{"path": f"large-{index}.py", "content": "x" * 100_000} for index in range(11)],
             ])
 
 

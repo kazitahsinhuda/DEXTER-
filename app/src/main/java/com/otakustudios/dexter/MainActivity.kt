@@ -198,7 +198,7 @@ class MainActivity : Activity() {
 
     private fun renderBuild() {
         content.addView(label("Build with Dexter", 22f, textColor, true))
-        content.addView(label("Describe the change. Add the files Dexter is allowed to work on.", 13f, muted))
+        content.addView(label("Describe the project or feature. Choose a folder in Files; an empty folder can be built from scratch.", 13f, muted))
         content.addView(space(10))
         val task = EditText(this).apply {
             hint = "Example: Add touch controls to my Snake game..."
@@ -262,7 +262,7 @@ class MainActivity : Activity() {
         list.addView(action("Add individual files", false) { openFiles() })
         list.addView(space(8))
         if (projectFiles.isEmpty()) {
-            list.addView(infoCard("No files selected", "Tap Add files. Choose source files from your phone or cloud drive."))
+            list.addView(if (projectTreeUri != null) infoCard("Empty project folder", "This folder is ready. Switch to Build and describe the project; Dexter can create its folders and files here.") else infoCard("No project selected", "Choose a project folder to inspect or edit an existing project, or start a new one in an empty folder."))
         } else {
             projectFiles.forEach { (name, file) ->
                 val card = LinearLayout(this).apply {
@@ -503,9 +503,9 @@ class MainActivity : Activity() {
     private fun runProposal() {
         val task = taskInput?.text?.toString()?.trim().orEmpty()
         if (task.length < 3) { toast("Describe the code change first."); return }
-        if (projectFiles.isEmpty()) { toast("Add project files first."); return }
-        if (projectFiles.size > 40 || projectFiles.values.sumOf { it.source.toByteArray().size } > 500_000) {
-            toast("Select up to 40 files and keep the total under 500 KB."); return
+        if (projectFiles.isEmpty() && projectTreeUri == null) { toast("Choose a project folder first. An empty folder is fine for a new project."); return }
+        if (projectFiles.size > 100 || projectFiles.values.sumOf { it.source.toByteArray().size } > 1_000_000) {
+            toast("Keep the project snapshot under 100 files and 1 MB. Build larger projects in focused stages."); return
         }
         if (!requireConnection()) return
         val files = JSONArray()
@@ -651,10 +651,10 @@ class MainActivity : Activity() {
             var visitedNodes = 0
             val rootDoc = DocumentFile.fromTreeUri(this, uri)
             fun walk(folder: DocumentFile, prefix: String) {
-                if (loaded.size >= 40 || loadedBytes >= 500_000 || visitedNodes >= 2000) return
+                if (loaded.size >= 100 || loadedBytes >= 1_000_000 || visitedNodes >= 5000) return
                 folder.listFiles().forEach { child ->
                     visitedNodes++
-                    if (loaded.size >= 40 || loadedBytes >= 500_000 || visitedNodes >= 2000) return@forEach
+                    if (loaded.size >= 100 || loadedBytes >= 1_000_000 || visitedNodes >= 5000) return@forEach
                     val childName = child.name ?: return@forEach
                     if (child.isDirectory) {
                         if (childName !in setOf(".git", "node_modules", "build", ".gradle", ".venv", "venv", "__pycache__")) {
@@ -667,7 +667,7 @@ class MainActivity : Activity() {
                         if (ext !in allowed || child.length() > 100_000L) return@forEach
                         try {
                             val bytes = contentResolver.openInputStream(child.uri)?.use { it.readBytes() } ?: return@forEach
-                            if (bytes.size > 100_000 || loadedBytes + bytes.size > 500_000) return@forEach
+                            if (bytes.size > 100_000 || loadedBytes + bytes.size > 1_000_000) return@forEach
                             val source = bytes.toString(Charsets.UTF_8)
                             loaded.add(ProjectFile(prefix + name, child.uri, source))
                             loadedBytes += bytes.size
@@ -680,12 +680,12 @@ class MainActivity : Activity() {
                 projectFiles.clear()
                 var total = 0
                 for (file in loaded) {
-                    if (projectFiles.size >= 40 || total + file.source.toByteArray().size > 500_000) break
+                    if (projectFiles.size >= 100 || total + file.source.toByteArray().size > 1_000_000) break
                     projectFiles[file.name] = file
                     total += file.source.toByteArray().size
                 }
                 render()
-                toast("Loaded " + projectFiles.size + " source files from folder.")
+                toast("Loaded " + projectFiles.size + " source files (limit: 100 files / 1 MB).")
             }
         }
     }
@@ -737,7 +737,7 @@ class MainActivity : Activity() {
             main.post {
                 loaded.forEach { file ->
                     val total = projectFiles.values.sumOf { it.source.toByteArray().size }
-                    if (projectFiles.size >= 40 || total + file.source.toByteArray().size > 500_000) toast("Skipped file due to project size limits: " + file.name)
+                    if (projectFiles.size >= 100 || total + file.source.toByteArray().size > 1_000_000) toast("Skipped file due to project size limits: " + file.name)
                     else if (projectFiles.containsKey(file.name)) toast("Skipped duplicate filename: " + file.name)
                     else projectFiles[file.name] = file
                 }
