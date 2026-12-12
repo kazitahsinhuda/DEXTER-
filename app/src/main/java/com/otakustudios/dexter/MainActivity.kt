@@ -713,13 +713,34 @@ class MainActivity : Activity() {
             gravity = if (role == "user") Gravity.END else Gravity.START
             setPadding(0, dp(5), 0, dp(5))
         }
-        val bubble = TextView(this).apply {
+        val bubble = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(9), dp(13), dp(9))
+            background = rounded(if (role == "user") 0xFF3B3B3B.toInt() else panel, 17)
+        }
+        val message = TextView(this).apply {
             text = body
             textSize = 15f
             setTextColor(textColor)
-            setPadding(dp(13), dp(11), dp(13), dp(11))
-            background = rounded(if (role == "user") 0xFF3B3B3B.toInt() else panel, 17)
+            setTextIsSelectable(true)
+            textIsSelectable = true
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+            setPadding(0, dp(2), 0, dp(5))
         }
+        bubble.addView(message, LinearLayout.LayoutParams(-1, -2))
+        val copy = TextView(this).apply {
+            text = "Copy"
+            textSize = 11f
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setTextColor(muted)
+            setPadding(dp(8), dp(5), 0, dp(3))
+            setOnClickListener {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Dexter message", body))
+                toast("Message copied.")
+            }
+        }
+        bubble.addView(copy, LinearLayout.LayoutParams(-1, -2))
         wrapper.addView(bubble, LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * .82f).toInt(), -2))
         parent.addView(wrapper)
     }
