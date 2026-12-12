@@ -1,5 +1,6 @@
 import difflib
 import json
+import re
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
@@ -61,6 +62,7 @@ Do not claim to run tests, build the app, apply changes, or verify behavior. Tho
 # can trigger HTTP 413 before the model gets a chance to work.
 MAX_PROPOSAL_CONTEXT_CHARS = 120_000
 MAX_PROPOSAL_CONTEXT_FILES = 30
+MAX_PROPOSAL_FILE_CHARS = 48_000
 
 
 def _file_relevance(path: str, task: str) -> int:
@@ -89,7 +91,7 @@ def _file_relevance(path: str, task: str) -> int:
         score -= 30
     if lower.endswith((".lock", ".map", ".min.js", ".min.css", ".svg", ".png", ".jpg", ".jpeg")):
         score -= 100
-    task_terms = {word for word in __import__("re").findall(r"[a-z0-9_]{3,}", task.lower())}
+    task_terms = {word for word in re.findall(r"[a-z0-9_]{3,}", task.lower())}
     path_terms = set(__import__("re").findall(r"[a-z0-9_]{3,}", lower.replace("/", " ")))
     score += min(50, 10 * len(task_terms & path_terms))
     return score
@@ -105,7 +107,11 @@ def _select_proposal_files(request: CodeProposalRequest) -> tuple[dict[str, str]
     used_chars = 0
     for item in ranked:
         size = len(item.content)
-        if len(selected) >= MAX_PROPOSAL_CONTEXT_FILES or used_chars + size > MAX_PROPOSAL_CONTEXT_CHARS:
+        if (
+            size > MAX_PROPOSAL_FILE_CHARS
+            or len(selected) >= MAX_PROPOSAL_CONTEXT_FILES
+            or used_chars + size > MAX_PROPOSAL_CONTEXT_CHARS
+        ):
             omitted.append(item.path)
             continue
         selected[item.path] = item.content
