@@ -165,6 +165,12 @@ class OpenAICompatibleProvider:
                 headers=headers,
                 json={"model": self.model, "messages": messages},
             )
+            if response.status_code == 413:
+                raise RuntimeError(
+                    "The AI provider rejected the Build request as too large (HTTP 413). "
+                    "Dexter has reduced the project snapshot; try a smaller, focused build task "
+                    "or check the provider/model request limits."
+                )
             response.raise_for_status()
             data = response.json()
         return data["choices"][0]["message"]["content"]
