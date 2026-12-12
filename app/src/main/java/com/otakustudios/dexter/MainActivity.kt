@@ -13,6 +13,11 @@ import android.os.Looper
 import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
@@ -718,20 +723,13 @@ class MainActivity : Activity() {
             setPadding(dp(13), dp(9), dp(13), dp(9))
             background = rounded(if (role == "user") 0xFF3B3B3B.toInt() else panel, 17)
         }
-        val message = TextView(this).apply {
-            text = body
-            textSize = 15f
-            setTextColor(textColor)
-            setTextIsSelectable(true)
-            setPadding(0, dp(2), 0, dp(5))
-        }
-        bubble.addView(message, LinearLayout.LayoutParams(-1, -2))
+        renderFormattedMessage(bubble, body)
         val copy = TextView(this).apply {
-            text = "Copy"
+            text = "Copy reply"
             textSize = 11f
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             setTextColor(muted)
-            setPadding(dp(8), dp(5), 0, dp(3))
+            setPadding(dp(8), dp(7), 0, dp(2))
             setOnClickListener {
                 val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("Dexter message", body))
@@ -739,8 +737,89 @@ class MainActivity : Activity() {
             }
         }
         bubble.addView(copy, LinearLayout.LayoutParams(-1, -2))
-        wrapper.addView(bubble, LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * .82f).toInt(), -2))
+        wrapper.addView(bubble, LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * .86f).toInt(), -2))
         parent.addView(wrapper)
+    }
+
+    private fun renderFormattedMessage(parent: LinearLayout, body: String) {
+        val fence = Regex("${"```"}([A-Za-z0-9_+.#-]*)[ \\t]*\\n([\\s\\S]*?)${"```"}")
+        var cursor = 0
+        fence.findAll(body).forEach { match ->
+            if (match.range.first > cursor) addMarkdownText(parent, body.substring(cursor, match.range.first))
+            val language = match.groupValues[1].ifBlank { "CODE" }.uppercase(Locale.ROOT)
+            parent.addView(codeBlock(match.groupValues[2].trimEnd(), language))
+            cursor = match.range.last + 1
+        }
+        if (cursor < body.length) addMarkdownText(parent, body.substring(cursor))
+        if (body.isBlank()) addMarkdownText(parent, body)
+    }
+
+    private fun addMarkdownText(parent: LinearLayout, source: String) {
+        source.replace("\\r\\n", "\\n").split("\\n").forEach { raw ->
+            val line = raw.trimEnd()
+            if (line.isBlank()) {
+                parent.addView(space(5))
+                return@forEach
+            }
+            val heading = Regex("^(#{1,3})\\s+(.+)$").find(line)
+            val bullet = Regex("^\\s*[-*•]\\s+(.+)$").find(line)
+            val numbered = Regex("^\\s*(\\d+)[.)]\\s+(.+)$").find(line)
+            val quote = Regex("^>\\s?(.*)$").find(line)
+            val value: String
+            val size: Float
+            val bold: Boolean
+            when {
+                heading != null -> {
+                    value = heading.groupValues[2]
+                    size = when (heading.groupValues[1].length) { 1 -> 18f; 2 -> 16f; else -> 15f }
+                    bold = true
+                }
+                bullet != null -> { value = "•  " + bullet.groupValues[1]; size = 14f; bold = false }
+                numbered != null -> { value = numbered.groupValues[1] + ".  " + numbered.groupValues[2]; size = 14f; bold = false }
+                quote != null -> { value = "“" + quote.groupValues[1] + "”"; size = 14f; bold = false }
+                else -> { value = line; size = 14.5f; bold = false }
+            }
+            val view = TextView(this).apply {
+                text = styledInline(value)
+                textSize = size
+                setTextColor(if (quote != null) muted else textColor)
+                if (bold) typeface = Typeface.DEFAULT_BOLD
+                setTextIsSelectable(true)
+                setPadding(0, dp(2), 0, dp(if (heading != null) 5 else 3))
+            }
+            parent.addView(view, LinearLayout.LayoutParams(-1, -2))
+        }
+    }
+
+    private fun styledInline(source: String): CharSequence {
+        val result = SpannableStringBuilder()
+        val tick = "${"`"}"
+        val token = Regex("(\\*\\*.+?\\*\\*|\\*[^*]+\\*|" + tick + "[^" + tick + "]+" + tick + ")")
+        var cursor = 0
+        token.findAll(source).forEach { match ->
+            result.append(source.substring(cursor, match.range.first))
+            val raw = match.value
+            val content = when {
+                raw.startsWith("**") -> raw.substring(2, raw.length - 2)
+                raw.startsWith("*") -> raw.substring(1, raw.length - 1)
+                else -> raw.substring(1, raw.length - 1)
+            }
+            val start = result.length
+            result.append(content)
+            val end = result.length
+            when {
+                raw.startsWith("**") -> result.setSpan(StyleSpan(Typeface.BOLD), start, end, 0)
+                raw.startsWith("*") -> result.setSpan(StyleSpan(Typeface.ITALIC), start, end, 0)
+                else -> {
+                    result.setSpan(TypefaceSpan("monospace"), start, end, 0)
+                    result.setSpan(BackgroundColorSpan(0xFF171717.toInt()), start, end, 0)
+                    result.setSpan(ForegroundColorSpan(0xFFFFD180.toInt()), start, end, 0)
+                }
+            }
+            cursor = match.range.last + 1
+        }
+        result.append(source.substring(cursor))
+        return result
     }
 
     private fun infoCard(title: String, body: String): View {
@@ -754,7 +833,7 @@ class MainActivity : Activity() {
         return card
     }
 
-    private fun codeBlock(body: String): View {
+    private fun codeBlock(body: String, language: String = "CODE"): View {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(8), dp(10), dp(10))
@@ -764,7 +843,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(label("CODE", 11f, muted, true), LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(label(language, 11f, muted, true), LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(action("Copy code", true) {
             val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("Dexter code", body))
