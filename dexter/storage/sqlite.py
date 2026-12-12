@@ -46,12 +46,16 @@ class ConversationStore:
     def new_id(self) -> str:
         return str(uuid4())
 
-    def history(self, conversation_id: str) -> list[dict[str, str]]:
+    def history(self, conversation_id: str, limit: int = 30) -> list[dict[str, str]]:
+        """Return only the most recent messages, in chronological order."""
+        safe_limit = max(1, min(int(limit), 100))
         with self._connect() as db:
             rows = db.execute(
-                "SELECT role, content FROM messages WHERE conversation_id=? ORDER BY id",
-                (conversation_id,),
+                "SELECT role, content FROM messages WHERE conversation_id=? "
+                "ORDER BY id DESC LIMIT ?",
+                (conversation_id, safe_limit),
             ).fetchall()
+        rows.reverse()
         return [{"role": role, "content": content} for role, content in rows]
 
     def add(self, conversation_id: str, role: str, content: str) -> None:
@@ -89,7 +93,6 @@ class ConversationStore:
                 (proposal_id,),
             ).fetchone()
         return json.loads(row[0]) if row else None
-
 
     def update_proposal(self, proposal_id: str, changes: dict) -> dict | None:
         proposal = self.get_proposal(proposal_id)
