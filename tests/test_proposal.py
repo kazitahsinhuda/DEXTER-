@@ -12,8 +12,10 @@ class FakeProvider:
 
     def __init__(self, payload):
         self.payload = payload
+        self.last_message = ""
 
     async def reply(self, message, history):
+        self.last_message = message
         return json.dumps(self.payload)
 
 
@@ -108,6 +110,34 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await create_code_proposal(provider, self.request())
 
+    async def test_large_workspace_is_reduced_before_calling_provider(self):
+        provider = FakeProvider({
+            "summary": "Update the app entry point",
+            "changes": [{
+                "path": "src/main.py",
+                "rationale": "Implement the requested change.",
+                "content": "print('updated')\n",
+            }],
+        })
+        files = [
+            {"path": "README.md", "content": "# Project\n"},
+            {"path": "src/main.py", "content": "print('original')\n"},
+        ]
+        files.extend(
+            {"path": f"docs/archive-{index}.txt", "content": "x" * 90_000}
+            for index in range(10)
+        )
+        request = CodeProposalRequest(
+            task="Update the app entry point",
+            files=files,
+            allow_new_files=False,
+        )
+        proposal = await create_code_proposal(provider, request)
+        self.assertEqual(proposal.changes[0].path, "src/main.py")
+        self.assertIn('"included_file_count": 2', provider.last_message)
+        self.assertIn("docs/archive-", provider.last_message)
+        self.assertLess(len(provider.last_message), 130_000)
+
     async def test_rejects_oversized_model_response(self):
         class OversizedProvider(FakeProvider):
             async def reply(self, message, history):
@@ -136,6 +166,44 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
             CodeProposalRequest(task="Change it", files=[
                 *[{"path": f"large-{index}.py", "content": "x" * 100_000} for index in range(11)],
             ])
+
+    async def test_rejects_plan_only_response_with_no_file_changes(self):
+        provider = FakeProvider({
+            "summary": "Here is the proposed directory tree. Say go to continue.",
+            "changes": [],
+        })
+        request = CodeProposalRequest(
+            task="Build a complete study planner",
+            project_name="Study Planner",
+            files=[],
+            allow_new_files=True,
+        )
+        with self.assertRaisesRegex(ValueError, "no actual file changes"):
+            await create_code_proposal(provider, request)
+
+    async def test_prompt_requires_working_implementation_not_a_plan(self):
+        class CapturingProvider(FakeProvider):
+            async def reply(self, message, history):
+                self.prompt = message
+                return json.dumps({
+                    "summary": "Create a runnable app",
+                    "changes": [{
+                        "path": "main.py",
+                        "rationale": "Implement the requested app.",
+                        "content": "print('ready')\n",
+                    }],
+                })
+
+        provider = CapturingProvider({})
+        request = CodeProposalRequest(
+            task="Build a complete app",
+            files=[],
+            allow_new_files=True,
+        )
+        await create_code_proposal(provider, request)
+        self.assertIn("not merely plan", provider.prompt)
+        self.assertIn("Do not ask", provider.prompt)
+        self.assertIn("complete, runnable first version", provider.prompt)
 
 
 if __name__ == "__main__":
