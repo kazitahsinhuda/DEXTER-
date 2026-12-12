@@ -35,6 +35,12 @@ class WorkspaceInspectionTests(unittest.TestCase):
                 {"path": "same.py", "content": "x=2"},
             ])
 
+    def test_rejects_unsafe_path_segments(self):
+        for path in ("/absolute.py", "src//main.py", "src/./main.py", "src\\\\main.py"):
+            with self.subTest(path=path):
+                with self.assertRaises(ValidationError):
+                    WorkspaceInspectRequest(files=[{"path": path, "content": "x"}])
+
     def test_rejects_parent_directory_traversal(self):
         with self.assertRaises(ValidationError):
             WorkspaceInspectRequest(files=[
