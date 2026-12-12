@@ -17,7 +17,7 @@ class FakeProvider:
 
 
 class TeamReviewTests(unittest.IsolatedAsyncioTestCase):
-    async def test_runs_three_specialist_passes(self):
+    async def test_runs_five_specialist_passes(self):
         provider = FakeProvider()
         request = CodeProposalRequest(
             task="Review the app architecture",
