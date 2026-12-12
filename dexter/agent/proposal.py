@@ -92,7 +92,7 @@ def _file_relevance(path: str, task: str) -> int:
     if lower.endswith((".lock", ".map", ".min.js", ".min.css", ".svg", ".png", ".jpg", ".jpeg")):
         score -= 100
     task_terms = {word for word in re.findall(r"[a-z0-9_]{3,}", task.lower())}
-    path_terms = set(__import__("re").findall(r"[a-z0-9_]{3,}", lower.replace("/", " ")))
+    path_terms = set(re.findall(r"[a-z0-9_]{3,}", lower.replace("/", " ")))
     score += min(50, 10 * len(task_terms & path_terms))
     return score
 
