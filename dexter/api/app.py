@@ -68,7 +68,7 @@ async def chat(request: ChatRequest):
     history = store.history(conversation_id)
     try:
         provider = make_provider()
-        reply = await provider.reply(request.message, history)
+        reply = await provider.reply(request.message, history, tone=request.tone)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     store.add(conversation_id, "user", request.message)
