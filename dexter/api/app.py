@@ -29,7 +29,7 @@ def make_provider():
         return MockProvider(settings.model)
     if settings.provider == "openai_compatible":
         return OpenAICompatibleProvider(
-            settings.api_base_url, settings.api_key, settings.model
+            settings.api_base_url, settings.api_key, settings.model, settings.max_output_tokens
         )
     raise ValueError(f"Unknown provider: {settings.provider}")
 
