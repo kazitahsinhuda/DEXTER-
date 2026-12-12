@@ -134,7 +134,7 @@ All `/v1/*` routes require a bearer token when `DEXTER_ACCESS_TOKEN` is set.
 - Up to 40 source files and 500 KB per code proposal.
 - Individual source files are limited to 100 KB.
 - Folder import scans common programming/text extensions.
-- Team review is three specialist passes using the same configured provider/model; it is not three separately hosted AI services.
+- Team review is five specialist passes using the same configured provider/model; it is not five separately hosted AI services.
 - The app does not run arbitrary shell commands or automatically publish projects.
 - OpenJarvis is supported through its OpenAI-compatible chat-completions API. Other providers may also work if they implement the same API.
 - The app currently targets Android 7.0+ (API 24).
