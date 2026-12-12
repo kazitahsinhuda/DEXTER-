@@ -137,6 +137,44 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
                 *[{"path": f"large-{index}.py", "content": "x" * 100_000} for index in range(11)],
             ])
 
+    async def test_rejects_plan_only_response_with_no_file_changes(self):
+        provider = FakeProvider({
+            "summary": "Here is the proposed directory tree. Say go to continue.",
+            "changes": [],
+        })
+        request = CodeProposalRequest(
+            task="Build a complete study planner",
+            project_name="Study Planner",
+            files=[],
+            allow_new_files=True,
+        )
+        with self.assertRaisesRegex(ValueError, "no actual file changes"):
+            await create_code_proposal(provider, request)
+
+    async def test_prompt_requires_working_implementation_not_a_plan(self):
+        class CapturingProvider(FakeProvider):
+            async def reply(self, message, history):
+                self.prompt = message
+                return json.dumps({
+                    "summary": "Create a runnable app",
+                    "changes": [{
+                        "path": "main.py",
+                        "rationale": "Implement the requested app.",
+                        "content": "print('ready')\\n",
+                    }],
+                })
+
+        provider = CapturingProvider({})
+        request = CodeProposalRequest(
+            task="Build a complete app",
+            files=[],
+            allow_new_files=True,
+        )
+        await create_code_proposal(provider, request)
+        self.assertIn("not merely plan", provider.prompt)
+        self.assertIn("Do not ask", provider.prompt)
+        self.assertIn("complete runnable first version", provider.prompt)
+
 
 if __name__ == "__main__":
     unittest.main()
