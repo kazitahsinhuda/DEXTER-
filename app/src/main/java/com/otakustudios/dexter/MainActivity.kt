@@ -723,8 +723,6 @@ class MainActivity : Activity() {
             textSize = 15f
             setTextColor(textColor)
             setTextIsSelectable(true)
-            textIsSelectable = true
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
             setPadding(0, dp(2), 0, dp(5))
         }
         bubble.addView(message, LinearLayout.LayoutParams(-1, -2))
