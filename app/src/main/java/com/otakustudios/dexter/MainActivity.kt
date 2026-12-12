@@ -34,6 +34,7 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -53,6 +54,7 @@ class MainActivity : Activity() {
     private var apiBase = ""
     private var apiToken = ""
     private var conversationId = ""
+    private val savedConversations = mutableListOf<JSONObject>()
     private var projectTreeUri: Uri? = null
     private var taskInput: EditText? = null
     private var composer: EditText? = null
@@ -72,15 +74,8 @@ class MainActivity : Activity() {
         apiBase = prefs.getString("api_base", "") ?: ""
         apiToken = prefs.getString("api_token", "") ?: ""
         projectTreeUri = prefs.getString("project_tree_uri", null)?.let { Uri.parse(it) }
-        conversationId = prefs.getString("conversation_id", "") ?: ""
-        val saved = prefs.getString("messages", null)
-        if (saved != null) try {
-            val arr = JSONArray(saved)
-            for (i in 0 until arr.length()) {
-                val item = arr.getJSONObject(i)
-                messages.add(item.getString("role") to item.getString("content"))
-            }
-        } catch (_: Exception) {}
+        loadConversationHistory(prefs)
+        startNewChat(saveCurrent = false)
         buildShell()
         render()
         if (apiBase.isNotBlank()) checkConnection(false)
@@ -293,10 +288,11 @@ class MainActivity : Activity() {
         menu.menu.add("Add project folder").setOnMenuItemClickListener { openFolder(); true }
         menu.menu.add("Add individual files").setOnMenuItemClickListener { openFiles(); true }
         menu.menu.add("New chat").setOnMenuItemClickListener {
-            messages.clear()
-            conversationId = ""
-            getSharedPreferences("dexter", MODE_PRIVATE).edit().remove("conversation_id").putString("messages", "[]").apply()
-            render()
+            startNewChat()
+            true
+        }
+        menu.menu.add("Chat history").setOnMenuItemClickListener {
+            showChatHistory()
             true
         }
         menu.menu.add("Start History lesson").setOnMenuItemClickListener {
@@ -329,8 +325,7 @@ class MainActivity : Activity() {
         request("POST", "/v1/chat", body) { result, error ->
             if (error != null) addMessage("assistant", "I couldn't reach the server: " + error)
             else {
-                conversationId = result!!.optString("conversation_id")
-                getSharedPreferences("dexter", MODE_PRIVATE).edit().putString("conversation_id", conversationId).apply()
+                conversationId = result!!.optString("conversation_id", conversationId)
                 addMessage("assistant", result.optString("reply"))
                 status.text = "● Connected"
                 status.setTextColor(green)
@@ -343,7 +338,96 @@ class MainActivity : Activity() {
         messages.add(role to body)
         val arr = JSONArray()
         messages.takeLast(100).forEach { arr.put(JSONObject().put("role", it.first).put("content", it.second)) }
-        getSharedPreferences("dexter", MODE_PRIVATE).edit().putString("messages", arr.toString()).apply()
+        saveCurrentConversation()
+    }
+
+    private fun loadConversationHistory(prefs: android.content.SharedPreferences) {
+        savedConversations.clear()
+        try {
+            val stored = prefs.getString("conversations", null)
+            if (stored != null) {
+                val array = JSONArray(stored)
+                for (i in 0 until array.length()) savedConversations.add(array.getJSONObject(i))
+            } else {
+                // One-time migration from the old single-chat storage format.
+                val legacy = prefs.getString("messages", null)
+                if (!legacy.isNullOrBlank()) {
+                    val oldMessages = JSONArray(legacy)
+                    if (oldMessages.length() > 0) {
+                        val old = JSONObject()
+                            .put("id", prefs.getString("conversation_id", "") ?: "")
+                            .put("title", "Previous conversation")
+                            .put("updated", System.currentTimeMillis())
+                            .put("messages", oldMessages)
+                        savedConversations.add(old)
+                    }
+                }
+            }
+        } catch (_: Exception) { savedConversations.clear() }
+    }
+
+    private fun saveCurrentConversation() {
+        if (messages.isEmpty()) return
+        val array = JSONArray()
+        messages.takeLast(100).forEach { (role, body) ->
+            array.put(JSONObject().put("role", role).put("content", body))
+        }
+        val firstUser = messages.firstOrNull { it.first == "user" }?.second.orEmpty()
+        val title = firstUser.replace("\\n", " ").trim().let {
+            if (it.length > 48) it.take(48).trimEnd() + "…" else it
+        }.ifBlank { "New conversation" }
+        val record = JSONObject()
+            .put("id", conversationId)
+            .put("title", title)
+            .put("updated", System.currentTimeMillis())
+            .put("messages", array)
+        val existing = savedConversations.indexOfFirst { it.optString("id") == conversationId }
+        if (existing >= 0) savedConversations[existing] = record else savedConversations.add(record)
+        savedConversations.sortByDescending { it.optLong("updated") }
+        while (savedConversations.size > 100) savedConversations.removeAt(savedConversations.lastIndex)
+        getSharedPreferences("dexter", MODE_PRIVATE).edit()
+            .putString("conversations", JSONArray(savedConversations).toString())
+            .apply()
+    }
+
+    private fun startNewChat(saveCurrent: Boolean = true) {
+        if (saveCurrent) saveCurrentConversation()
+        messages.clear()
+        conversationId = UUID.randomUUID().toString()
+        render()
+    }
+
+    private fun openSavedConversation(index: Int) {
+        saveCurrentConversation()
+        val record = savedConversations.getOrNull(index) ?: return
+        messages.clear()
+        val array = record.optJSONArray("messages") ?: JSONArray()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            messages.add(item.optString("role") to item.optString("content"))
+        }
+        conversationId = record.optString("id").ifBlank { UUID.randomUUID().toString() }
+        render()
+    }
+
+    private fun showChatHistory() {
+        saveCurrentConversation()
+        if (savedConversations.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("Chat history")
+                .setMessage("Your previous conversations will appear here.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val labels = savedConversations.map { record ->
+            val title = record.optString("title", "Conversation")
+            val preview = record.optJSONArray("messages")?.let { arr ->
+                if (arr.length() > 0) arr.optJSONObject(arr.length() - 1)?.optString("content").orEmpty() else ""
+            }.orEmpty().replace("\\n", " ")
+            title + if (preview.isNotBlank()) "\\n" + preview.take(72) else ""
+        }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Chat history")
+            .setItems(labels) { _, which -> openSavedConversation(which) }
+            .setPositiveButton("Close", null).show()
     }
 
     private fun runPlan() {
