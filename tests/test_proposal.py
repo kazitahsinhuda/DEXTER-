@@ -134,7 +134,7 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
             ])
         with self.assertRaises(ValidationError):
             CodeProposalRequest(task="Change it", files=[
-                {"path": "large.py", "content": "x" * 1_000_001},
+                *[{"path": f"large-{index}.py", "content": "x" * 100_000} for index in range(11)],
             ])
 
 
