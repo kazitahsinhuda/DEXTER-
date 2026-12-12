@@ -75,7 +75,7 @@ class MainActivity : Activity() {
         apiToken = prefs.getString("api_token", "") ?: ""
         projectTreeUri = prefs.getString("project_tree_uri", null)?.let { Uri.parse(it) }
         loadConversationHistory(prefs)
-        startNewChat(saveCurrent = false)
+        startNewChat(saveCurrent = false, redraw = false)
         buildShell()
         render()
         if (apiBase.isNotBlank()) checkConnection(false)
@@ -390,11 +390,11 @@ class MainActivity : Activity() {
             .apply()
     }
 
-    private fun startNewChat(saveCurrent: Boolean = true) {
+    private fun startNewChat(saveCurrent: Boolean = true, redraw: Boolean = true) {
         if (saveCurrent) saveCurrentConversation()
         messages.clear()
         conversationId = UUID.randomUUID().toString()
-        render()
+        if (redraw) render()
     }
 
     private fun openSavedConversation(index: Int) {
