@@ -74,12 +74,13 @@ PROJECT SAFETY AND INTEGRATION:
 """
 
 
-# Keep upstream model requests below common provider payload limits.
-# The Android client may send a 1 MB workspace snapshot; forwarding all of it
-# verbatim can trigger HTTP 413 before the model gets a chance to work.
-MAX_PROPOSAL_CONTEXT_CHARS = 120_000
-MAX_PROPOSAL_CONTEXT_FILES = 30
-MAX_PROPOSAL_FILE_CHARS = 48_000
+# Start with a conservative request size and shrink further if the upstream
+# provider still rejects the payload with HTTP 413. Character limits include
+# file contents only; prompt instructions and JSON framing add a small overhead.
+MAX_PROPOSAL_CONTEXT_CHARS = 48_000
+MAX_PROPOSAL_CONTEXT_FILES = 24
+MAX_PROPOSAL_FILE_CHARS = 24_000
+PROPOSAL_CONTEXT_RETRY_LIMITS = (48_000, 24_000, 12_000, 6_000)
 
 
 def _file_relevance(path: str, task: str) -> int:
@@ -116,7 +117,10 @@ def _file_relevance(path: str, task: str) -> int:
     return score
 
 
-def _select_proposal_files(request: CodeProposalRequest) -> tuple[dict[str, str], list[str]]:
+def _select_proposal_files(
+    request: CodeProposalRequest,
+    context_limit: int = MAX_PROPOSAL_CONTEXT_CHARS,
+) -> tuple[dict[str, str], list[str]]:
     ranked = sorted(
         request.files,
         key=lambda item: (-_file_relevance(item.path, request.task), item.path.lower()),
@@ -127,9 +131,9 @@ def _select_proposal_files(request: CodeProposalRequest) -> tuple[dict[str, str]
     for item in ranked:
         size = len(item.content)
         if (
-            size > MAX_PROPOSAL_FILE_CHARS
+            size > min(MAX_PROPOSAL_FILE_CHARS, context_limit)
             or len(selected) >= MAX_PROPOSAL_CONTEXT_FILES
-            or used_chars + size > MAX_PROPOSAL_CONTEXT_CHARS
+            or used_chars + size > context_limit
         ):
             omitted.append(item.path)
             continue
@@ -138,13 +142,9 @@ def _select_proposal_files(request: CodeProposalRequest) -> tuple[dict[str, str]
     return selected, omitted
 
 
-async def create_code_proposal(provider, request: CodeProposalRequest) -> CodeProposal:
-    if provider.name == "mock":
-        raise ValueError(
-            "Code proposals require a configured language-model provider; the mock provider cannot generate real code."
-        )
-    manifest, omitted_files = _select_proposal_files(request)
-    prompt = INSTRUCTIONS + "\n\n" + json.dumps(
+def _proposal_prompt(request: CodeProposalRequest, context_limit: int) -> str:
+    manifest, omitted_files = _select_proposal_files(request, context_limit)
+    return INSTRUCTIONS + "\n\n" + json.dumps(
         {
             "task": request.task,
             "project_name": request.project_name,
@@ -156,7 +156,31 @@ async def create_code_proposal(provider, request: CodeProposalRequest) -> CodePr
         },
         ensure_ascii=False,
     )
-    answer = await provider.reply(prompt, [])
+
+
+async def create_code_proposal(provider, request: CodeProposalRequest) -> CodeProposal:
+    if provider.name == "mock":
+        raise ValueError(
+            "Code proposals require a configured language-model provider; the mock provider cannot generate real code."
+        )
+    answer = None
+    last_413 = None
+    for context_limit in PROPOSAL_CONTEXT_RETRY_LIMITS:
+        prompt = _proposal_prompt(request, context_limit)
+        try:
+            answer = await provider.reply(prompt, [])
+            break
+        except RuntimeError as exc:
+            if "413" not in str(exc):
+                raise
+            last_413 = exc
+    if answer is None:
+        raise RuntimeError(
+            "The AI provider kept rejecting Dexter's Build request (HTTP 413), even after "
+            "automatically shrinking the project context to 6,000 characters. The remaining "
+            "task/instructions may still exceed the provider's request limit, or the provider "
+            "may enforce a very small payload cap."
+        ) from last_413
     if len(answer.encode("utf-8")) > 2_000_000:
         raise ValueError("The model response exceeds the 2 MB proposal limit")
     try:
