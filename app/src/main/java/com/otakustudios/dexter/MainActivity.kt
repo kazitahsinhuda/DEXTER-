@@ -295,6 +295,7 @@ class MainActivity : Activity() {
             showChatHistory()
             true
         }
+        menu.menu.add("Tone").setOnMenuItemClickListener { showToneSettings(); true }
         menu.menu.add("Start History lesson").setOnMenuItemClickListener {
             tab = "Chat"
             render()
@@ -313,6 +314,25 @@ class MainActivity : Activity() {
         menu.show()
     }
 
+    private fun showToneSettings() {
+        val prefs = getSharedPreferences("dexter", MODE_PRIVATE)
+        val options = arrayOf("Everyday", "Polished")
+        val selected = if (prefs.getString("chat_tone", "everyday") == "polished") 1 else 0
+        var dialog: AlertDialog? = null
+        dialog = AlertDialog.Builder(this)
+            .setTitle("Tone")
+            .setMessage("Choose how Dexter speaks.")
+            .setSingleChoiceItems(options, selected) { _, which ->
+                val value = if (which == 1) "polished" else "everyday"
+                prefs.edit().putString("chat_tone", value).apply()
+                dialog?.dismiss()
+                toast(if (which == 1) "Polished tone enabled." else "Everyday tone enabled.")
+            }
+            .setNegativeButton("Close", null)
+            .create()
+        dialog.show()
+    }
+
     private fun sendChat() {
         val message = composer?.text?.toString()?.trim().orEmpty()
         if (message.isBlank()) return
@@ -320,7 +340,8 @@ class MainActivity : Activity() {
         composer?.setText("")
         render()
         if (!requireConnection()) return
-        val body = JSONObject().put("message", message)
+        val tone = getSharedPreferences("dexter", MODE_PRIVATE).getString("chat_tone", "everyday") ?: "everyday"
+        val body = JSONObject().put("message", message).put("tone", tone)
         if (conversationId.isNotBlank()) body.put("conversation_id", conversationId)
         request("POST", "/v1/chat", body) { result, error ->
             if (error != null) addMessage("assistant", "I couldn't reach the server: " + error)
