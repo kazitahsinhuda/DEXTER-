@@ -53,6 +53,6 @@ async def run_team_review(provider, request: CodeProposalRequest) -> TeamReview:
     return TeamReview(
         team_id=str(uuid4()),
         task=request.task,
-        summary="Three specialist perspectives are ready. Review their advice before generating or applying code.",
+        summary="Five specialist perspectives are ready. Review their advice before generating or applying code.",
         agents=results,
     )
