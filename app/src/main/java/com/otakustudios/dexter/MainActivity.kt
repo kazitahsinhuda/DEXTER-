@@ -680,9 +680,18 @@ class MainActivity : Activity() {
             .setPositiveButton("Save") { _, _ ->
                 apiBase = server.text.toString().trim().trimEnd('/')
                 apiToken = token.text.toString().trim()
+                val previousBase = aiBase
+                val previousModel = aiModel
                 aiProvider = when (choices.checkedRadioButtonId) { groqChoice.id -> "groq"; localChoice.id -> "local"; else -> "core" }
                 aiBase = providerBase.text.toString().trim().trimEnd('/')
                 aiModel = model.text.toString().trim()
+                if (aiProvider == "local" && aiBase == "https://api.groq.com/openai/v1") {
+                    aiBase = "http://127.0.0.1:8080/v1"
+                    if (aiModel == "openai/gpt-oss-20b") aiModel = "Qwen2.5-1.5B-Instruct"
+                } else if (aiProvider == "groq" && aiBase == "http://127.0.0.1:8080/v1") {
+                    aiBase = "https://api.groq.com/openai/v1"
+                    if (aiModel == "Qwen2.5-1.5B-Instruct") aiModel = "openai/gpt-oss-20b"
+                }
                 if (key.text.toString().isNotBlank()) aiApiKey = key.text.toString().trim()
                 val encrypted = if (aiApiKey.isNotBlank()) encryptSecret(aiApiKey) else ""
                 getSharedPreferences("dexter", MODE_PRIVATE).edit()
