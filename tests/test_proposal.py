@@ -21,7 +21,7 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
     def request(self):
         return CodeProposalRequest(
             task="Add a greeting",
-            files=[{"path": "app.py", "content": "def main():\n    pass\n"}],
+            files=[{"path": "app.py", "content": "def main():\\n    pass\\n"}],
         )
 
     async def test_creates_reviewable_diff_without_applying(self):
@@ -30,7 +30,7 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
             "changes": [{
                 "path": "app.py",
                 "rationale": "Implement the requested output.",
-                "content": "def main():\n    print('Hello')\n",
+                "content": "def main():\\n    print('Hello')\\n",
             }],
         })
         proposal = await create_code_proposal(provider, self.request())
@@ -49,11 +49,11 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
             "changes": [{
                 "path": "src/main.py",
                 "rationale": "Create the application entry point.",
-                "content": "def main():\n    print('Hello from Dexter')\n\nif __name__ == '__main__':\n    main()\n",
+                "content": "def main():\\n    print('Hello from Dexter')\\n\\nif __name__ == '__main__':\\n    main()\\n",
             }, {
                 "path": "README.md",
                 "rationale": "Document how to run the starter project.",
-                "content": "# New project\n\nRun `python src/main.py`.\n",
+                "content": "# New project\\n\\nRun `python src/main.py`.\\n",
             }],
         })
         request = CodeProposalRequest(
@@ -72,13 +72,13 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
             "changes": [{
                 "path": "helpers/math_tools.py",
                 "rationale": "Keep helper logic separate.",
-                "content": "def add(a, b): return a + b\n",
+                "content": "def add(a, b): return a + b\\n",
             }],
         })
         request = CodeProposalRequest(
             task="Add helper module",
             allow_new_files=True,
-            files=[{"path": "main.py", "content": "print('ready')\n"}],
+            files=[{"path": "main.py", "content": "print('ready')\\n"}],
         )
         proposal = await create_code_proposal(provider, request)
         self.assertEqual(proposal.changes[0].path, "helpers/math_tools.py")
@@ -136,6 +136,44 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
             CodeProposalRequest(task="Change it", files=[
                 *[{"path": f"large-{index}.py", "content": "x" * 100_000} for index in range(11)],
             ])
+
+    async def test_rejects_plan_only_response_with_no_file_changes(self):
+        provider = FakeProvider({
+            "summary": "Here is the proposed directory tree. Say go to continue.",
+            "changes": [],
+        })
+        request = CodeProposalRequest(
+            task="Build a complete study planner",
+            project_name="Study Planner",
+            files=[],
+            allow_new_files=True,
+        )
+        with self.assertRaisesRegex(ValueError, "no actual file changes"):
+            await create_code_proposal(provider, request)
+
+    async def test_prompt_requires_working_implementation_not_a_plan(self):
+        class CapturingProvider(FakeProvider):
+            async def reply(self, message, history):
+                self.prompt = message
+                return json.dumps({
+                    "summary": "Create a runnable app",
+                    "changes": [{
+                        "path": "main.py",
+                        "rationale": "Implement the requested app.",
+                        "content": "print('ready')\\n",
+                    }],
+                })
+
+        provider = CapturingProvider({})
+        request = CodeProposalRequest(
+            task="Build a complete app",
+            files=[],
+            allow_new_files=True,
+        )
+        await create_code_proposal(provider, request)
+        self.assertIn("not merely plan", provider.prompt)
+        self.assertIn("Do not ask", provider.prompt)
+        self.assertIn("complete, runnable first version", provider.prompt)
 
 
 if __name__ == "__main__":

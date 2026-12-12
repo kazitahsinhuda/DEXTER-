@@ -145,12 +145,13 @@ def build_system_prompt(tone: str = "everyday") -> str:
 class OpenAICompatibleProvider:
     name = "openai_compatible"
 
-    def __init__(self, base_url: str, api_key: str, model: str) -> None:
+    def __init__(self, base_url: str, api_key: str, model: str, max_output_tokens: int = 8192) -> None:
         if not base_url or not model:
             raise ValueError("API base URL and model are required")
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key.strip()
         self.model = model
+        self.max_output_tokens = max(256, min(max_output_tokens, 32768))
 
     async def reply(self, message: str, history: list[dict[str, str]], tone: str = "everyday") -> str:
         messages = [{"role": "system", "content": build_system_prompt(tone)}]
@@ -159,12 +160,22 @@ class OpenAICompatibleProvider:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        async with httpx.AsyncClient(timeout=120) as client:
+        async with httpx.AsyncClient(timeout=180) as client:
             response = await client.post(
                 f"{self.base_url}/chat/completions",
                 headers=headers,
-                json={"model": self.model, "messages": messages},
+                json={"model": self.model, "messages": messages, "max_tokens": self.max_output_tokens},
             )
             response.raise_for_status()
             data = response.json()
-        return data["choices"][0]["message"]["content"]
+        choice = data["choices"][0]
+        message_data = choice["message"]
+        content = message_data.get("content")
+        if not isinstance(content, str) or not content.strip():
+            finish_reason = choice.get("finish_reason", "unknown")
+            raise ValueError(f"The model returned no text (finish_reason={finish_reason})")
+        if choice.get("finish_reason") == "length":
+            raise ValueError(
+                "The model hit its output-token limit before finishing. Increase DEXTER_MAX_OUTPUT_TOKENS or build a smaller complete milestone."
+            )
+        return content

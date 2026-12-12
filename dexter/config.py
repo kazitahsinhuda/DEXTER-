@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     api_key: str = ""
     database_path: str = "./dexter.sqlite3"
     access_token: str = ""
+    max_output_tokens: int = 8192
 
     model_config = SettingsConfigDict(env_prefix="DEXTER_", env_file=".env", extra="ignore")
 
