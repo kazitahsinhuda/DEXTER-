@@ -109,7 +109,7 @@ Open Dexter → Settings (gear icon) and enter:
 - **Server address:** your backend URL, for example `http://192.168.1.20:8000` when the phone and computer are on the same trusted Wi-Fi network.
 - **Server access token:** the value of `DEXTER_ACCESS_TOKEN`.
 
-The AI provider key is never entered into the app and must never be placed in the Android source code.
+For direct Chat providers, Groq keys are entered at runtime and encrypted at rest with Android Keystore; never hardcode a provider key in source or an APK. Direct Groq and Local AI Edge Gallery modes currently power Chat only; Build tools continue to use Dexter Core.
 
 ## API
 

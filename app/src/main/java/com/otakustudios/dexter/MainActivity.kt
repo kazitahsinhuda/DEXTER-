@@ -16,6 +16,16 @@ import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.documentfile.provider.DocumentFile
@@ -44,6 +54,10 @@ class MainActivity : Activity() {
     private var tab = "Chat"
     private var apiBase = ""
     private var apiToken = ""
+    private var aiProvider = "core"
+    private var aiModel = "openai/gpt-oss-20b"
+    private var aiBase = "https://api.groq.com/openai/v1"
+    private var aiApiKey = ""
     private var conversationId = ""
     private var projectTreeUri: Uri? = null
     private var taskInput: EditText? = null
@@ -63,6 +77,10 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("dexter", MODE_PRIVATE)
         apiBase = prefs.getString("api_base", "") ?: ""
         apiToken = prefs.getString("api_token", "") ?: ""
+        aiProvider = prefs.getString("ai_provider", "core") ?: "core"
+        aiModel = prefs.getString("ai_model", "openai/gpt-oss-20b") ?: "openai/gpt-oss-20b"
+        aiBase = prefs.getString("ai_base", "https://api.groq.com/openai/v1") ?: "https://api.groq.com/openai/v1"
+        aiApiKey = try { decryptSecret(prefs.getString("ai_api_key", "") ?: "") } catch (_: Exception) { "" }
         projectTreeUri = prefs.getString("project_tree_uri", null)?.let { Uri.parse(it) }
         conversationId = prefs.getString("conversation_id", "") ?: ""
         val saved = prefs.getString("messages", null)
@@ -288,20 +306,21 @@ class MainActivity : Activity() {
         addMessage("user", message)
         composer?.setText("")
         render()
-        if (!requireConnection()) return
-        val body = JSONObject().put("message", message)
-        if (conversationId.isNotBlank()) body.put("conversation_id", conversationId)
-        request("POST", "/v1/chat", body) { result, error ->
-            if (error != null) addMessage("assistant", "I couldn't reach the server: " + error)
-            else {
-                conversationId = result!!.optString("conversation_id")
-                getSharedPreferences("dexter", MODE_PRIVATE).edit().putString("conversation_id", conversationId).apply()
-                addMessage("assistant", result.optString("reply"))
-                status.text = "● Connected"
-                status.setTextColor(green)
+        if (aiProvider == "core") {
+            if (!requireConnection()) return
+            val body = JSONObject().put("message", message)
+            if (conversationId.isNotBlank()) body.put("conversation_id", conversationId)
+            request("POST", "/v1/chat", body) { result, error ->
+                if (error != null) addMessage("assistant", "I couldn't reach Dexter Core: " + error)
+                else {
+                    conversationId = result!!.optString("conversation_id")
+                    getSharedPreferences("dexter", MODE_PRIVATE).edit().putString("conversation_id", conversationId).apply()
+                    addMessage("assistant", result.optString("reply"))
+                    status.text = "● Core connected"; status.setTextColor(green)
+                }
+                render()
             }
-            render()
-        }
+        } else requestProviderChat(message)
     }
 
     private fun addMessage(role: String, body: String) {
@@ -637,36 +656,107 @@ class MainActivity : Activity() {
     }
 
     private fun showSettings() {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(8), dp(18), dp(4))
-        }
-        val input = EditText(this).apply {
-            setText(apiBase); hint = "https://your-dexter-server"
-            setTextColor(textColor); setHintTextColor(muted)
-        }
-        val token = EditText(this).apply {
-            setText(apiToken); hint = "Access token (if enabled on server)"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setTextColor(textColor); setHintTextColor(muted)
-        }
-        box.addView(label("Server address", 12f, muted))
-        box.addView(input)
-        box.addView(label("Server access token", 12f, muted))
-        box.addView(token)
-        fun saveAndTest() {
-            apiBase = input.text.toString().trim().trimEnd('/')
-            apiToken = token.text.toString().trim()
-            getSharedPreferences("dexter", MODE_PRIVATE).edit()
-                .putString("api_base", apiBase).putString("api_token", apiToken).apply()
-            checkConnection(true)
-        }
-        AlertDialog.Builder(this).setTitle("Dexter server")
-            .setMessage("The AI provider key stays on the server. Enter only the optional Dexter access token here.")
-            .setView(box)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(4)) }
+        box.addView(label("Chat provider", 12f, muted))
+        val choices = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        val coreChoice = RadioButton(this).apply { text = "Dexter Core (Chat + Build tools)"; setTextColor(textColor); id = View.generateViewId() }
+        val groqChoice = RadioButton(this).apply { text = "Groq cloud (direct Chat)"; setTextColor(textColor); id = View.generateViewId() }
+        val localChoice = RadioButton(this).apply { text = "Local AI Edge Gallery (direct Chat)"; setTextColor(textColor); id = View.generateViewId() }
+        choices.addView(coreChoice); choices.addView(groqChoice); choices.addView(localChoice)
+        choices.check(when(aiProvider) { "groq" -> groqChoice.id; "local" -> localChoice.id; else -> coreChoice.id })
+        val server = EditText(this).apply { setText(apiBase); hint = "Dexter Core URL"; setTextColor(textColor) }
+        val token = EditText(this).apply { setText(apiToken); hint = "Dexter Core access token"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; setTextColor(textColor) }
+        val providerBase = EditText(this).apply { setText(aiBase); hint = "Provider base URL"; setTextColor(textColor) }
+        val model = EditText(this).apply { setText(aiModel); hint = "Model ID"; setTextColor(textColor) }
+        val key = EditText(this).apply { hint = if (aiApiKey.isBlank()) "Groq API key (encrypted on device)" else "Key saved; enter to replace"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; setTextColor(textColor) }
+        box.addView(label("Dexter Core server (required for Build tools)", 12f, muted)); box.addView(server); box.addView(token)
+        box.addView(label("Direct provider base URL", 12f, muted)); box.addView(providerBase)
+        box.addView(label("Model ID", 12f, muted)); box.addView(model)
+        box.addView(label("Groq API key (only required for Groq)", 12f, muted)); box.addView(key)
+        AlertDialog.Builder(this).setTitle("Dexter AI settings")
+            .setMessage("Direct Groq and Local modes currently power Chat only. Build tools still use Dexter Core. The Groq key is encrypted with Android Keystore.")
+            .setView(ScrollView(this).apply { addView(box) })
             .setNegativeButton("Cancel", null)
-            .setNeutralButton("Test") { _, _ -> saveAndTest() }
-            .setPositiveButton("Save") { _, _ -> saveAndTest() }.show()
+            .setPositiveButton("Save") { _, _ ->
+                apiBase = server.text.toString().trim().trimEnd('/')
+                apiToken = token.text.toString().trim()
+                val previousBase = aiBase
+                val previousModel = aiModel
+                aiProvider = when (choices.checkedRadioButtonId) { groqChoice.id -> "groq"; localChoice.id -> "local"; else -> "core" }
+                aiBase = providerBase.text.toString().trim().trimEnd('/')
+                aiModel = model.text.toString().trim()
+                if (aiProvider == "local" && aiBase == "https://api.groq.com/openai/v1") {
+                    aiBase = "http://127.0.0.1:8080/v1"
+                    if (aiModel == "openai/gpt-oss-20b") aiModel = "Qwen2.5-1.5B-Instruct"
+                } else if (aiProvider == "groq" && aiBase == "http://127.0.0.1:8080/v1") {
+                    aiBase = "https://api.groq.com/openai/v1"
+                    if (aiModel == "Qwen2.5-1.5B-Instruct") aiModel = "openai/gpt-oss-20b"
+                }
+                if (key.text.toString().isNotBlank()) aiApiKey = key.text.toString().trim()
+                val encrypted = if (aiApiKey.isNotBlank()) encryptSecret(aiApiKey) else ""
+                getSharedPreferences("dexter", MODE_PRIVATE).edit()
+                    .putString("api_base", apiBase).putString("api_token", apiToken)
+                    .putString("ai_provider", aiProvider).putString("ai_base", aiBase)
+                    .putString("ai_model", aiModel).putString("ai_api_key", encrypted).apply()
+                if (aiProvider == "core") checkConnection(true) else {
+                    status.text = if (aiProvider == "groq" && aiApiKey.isBlank()) "● Add Groq key" else "● ${aiProvider.uppercase()} selected"
+                    status.setTextColor(muted)
+                    toast("Saved. Direct provider powers Chat; Build tools still need Dexter Core.")
+                }
+            }.show()
+    }
+
+    private fun requestProviderChat(message: String) {
+        if (aiBase.isBlank() || aiModel.isBlank()) { addMessage("assistant", "Set provider URL and model in Settings."); render(); return }
+        if (aiProvider == "groq" && aiApiKey.isBlank()) { addMessage("assistant", "Add your Groq API key in Settings."); render(); return }
+        val payload = JSONObject().put("model", aiModel)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", message)))
+            .put("temperature", 0.2).put("max_tokens", 2048)
+        executor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL(aiBase.trimEnd('/') + "/chat/completions").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 15000; readTimeout = 180000; doOutput = true
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    if (aiProvider == "groq") setRequestProperty("Authorization", "Bearer " + aiApiKey)
+                    outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val response = BufferedReader(InputStreamReader(stream)).use { it.readText() }
+                if (code !in 200..299) throw IllegalStateException(try { JSONObject(response).optJSONObject("error")?.optString("message") ?: response } catch (_: Exception) { response })
+                val reply = JSONObject(response).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content")
+                    ?: error("Provider returned no assistant message.")
+                main.post { addMessage("assistant", reply); status.text = "● ${aiProvider.uppercase()} connected"; status.setTextColor(green); render() }
+            } catch (e: Exception) {
+                main.post { addMessage("assistant", "Provider error: " + (e.message ?: "Request failed")); render() }
+            } finally { connection?.disconnect() }
+        }
+    }
+
+    private fun encryptSecret(value: String): String {
+        if (value.isBlank()) return ""
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val alias = "dexter_groq_api_key"
+        val secret = if (store.containsAlias(alias)) store.getKey(alias, null) as SecretKey else {
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            generator.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setRandomizedEncryptionRequired(true).build())
+            generator.generateKey()
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.ENCRYPT_MODE, secret)
+        return Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(cipher.doFinal(value.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+    }
+
+    private fun decryptSecret(stored: String): String {
+        if (stored.isBlank()) return ""
+        val parts = stored.split(":"); require(parts.size == 2)
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val secret = store.getKey("dexter_groq_api_key", null) as SecretKey
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
+        return String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), Charsets.UTF_8)
     }
 
     private fun requireConnection(): Boolean {
