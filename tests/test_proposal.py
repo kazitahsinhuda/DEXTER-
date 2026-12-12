@@ -114,12 +114,12 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
             "changes": [{
                 "path": "src/main.py",
                 "rationale": "Implement the requested change.",
-                "content": "print('updated')\\n",
+                "content": "print('updated')\n",
             }],
         })
         files = [
-            {"path": "README.md", "content": "# Project\\n"},
-            {"path": "src/main.py", "content": "print('original')\\n"},
+            {"path": "README.md", "content": "# Project\n"},
+            {"path": "src/main.py", "content": "print('original')\n"},
         ]
         files.extend(
             {"path": f"docs/archive-{index}.txt", "content": "x" * 90_000}
