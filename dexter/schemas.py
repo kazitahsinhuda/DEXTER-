@@ -58,25 +58,26 @@ class WorkspaceFileContent(BaseModel):
     @field_validator("path")
     @classmethod
     def path_must_be_relative_and_safe(cls, value: str) -> str:
-        if "\\" in value:
-            raise ValueError("Use forward slashes in project paths")
+        if not value or "\\" in value or "\x00" in value:
+            raise ValueError("Workspace paths must be non-empty relative paths using forward slashes")
+        parts = value.split("/")
         path = PurePosixPath(value)
-        if path.is_absolute() or ".." in path.parts or value in {".", ""}:
+        if path.is_absolute() or any(part in {"", ".", ".."} for part in parts):
             raise ValueError("Workspace paths must stay inside the project root")
         return value
 
 
 class WorkspaceInspectRequest(BaseModel):
     project_name: str = Field(default="Untitled project", min_length=1, max_length=120)
-    files: list[WorkspaceFileContent] = Field(min_length=1, max_length=200)
+    files: list[WorkspaceFileContent] = Field(max_length=200)
 
     @model_validator(mode="after")
     def validate_manifest(self):
         paths = [item.path for item in self.files]
         if len(paths) != len(set(paths)):
             raise ValueError("Workspace file paths must be unique")
-        if sum(len(item.content.encode("utf-8")) for item in self.files) > 1_000_000:
-            raise ValueError("Workspace snapshot exceeds the 1 MB request limit")
+        if sum(len(item.content.encode("utf-8")) for item in self.files) > 2_000_000:
+            raise ValueError("Workspace snapshot exceeds the 2 MB request limit")
         return self
 
 
