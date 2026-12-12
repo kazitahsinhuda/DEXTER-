@@ -207,13 +207,49 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("complete, runnable first version", provider.prompt)
 
 
-    def test_chat_does_not_promise_to_create_files_or_repeat_approval(self):
-        prompt = build_system_prompt()
-        self.assertIn("Normal Chat can discuss, design, explain", prompt)
-        self.assertIn("do not produce a giant fake", prompt)
-        self.assertIn("do not repeat the outline or ask for approval again", prompt)
-        self.assertIn("Generate project files", prompt)
-        self.assertIn("A code proposal is not a ZIP or a built APK", prompt)
+    async def test_chat_request_sends_capability_boundary_to_provider(self):
+        from unittest.mock import patch
+        from dexter.providers.openai_compatible import OpenAICompatibleProvider
+
+        class FakeResponse:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"choices": [{"message": {"content": "Open Build to generate the project."}}]}
+
+        class FakeAsyncClient:
+            def __init__(self):
+                self.request_payload = None
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def post(self, url, headers, json):
+                self.request_payload = json
+                return FakeResponse()
+
+        fake_client = FakeAsyncClient()
+        provider = OpenAICompatibleProvider(
+            base_url="https://provider.example/v1",
+            api_key="test-key",
+            model="test-model",
+        )
+        with patch("dexter.providers.openai_compatible.httpx.AsyncClient", return_value=fake_client):
+            reply = await provider.reply("Go ahead and build it.", [])
+
+        self.assertEqual(reply, "Open Build to generate the project.")
+        messages = fake_client.request_payload["messages"]
+        self.assertEqual(messages[-1], {"role": "user", "content": "Go ahead and build it."})
+        system_prompt = messages[0]["content"]
+        self.assertIn("Normal Chat can discuss, design, explain", system_prompt)
+        self.assertIn("do not produce a giant fake", system_prompt)
+        self.assertIn("do not repeat the outline or ask for approval again", system_prompt)
+        self.assertIn("Build > Generate project files", system_prompt)
+        self.assertIn("A code proposal is not a ZIP or a built APK", system_prompt)
 
 
 if __name__ == "__main__":
