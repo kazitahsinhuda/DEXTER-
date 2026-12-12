@@ -12,8 +12,10 @@ class FakeProvider:
 
     def __init__(self, payload):
         self.payload = payload
+        self.last_message = ""
 
     async def reply(self, message, history):
+        self.last_message = message
         return json.dumps(self.payload)
 
 
@@ -107,6 +109,34 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         })
         with self.assertRaises(ValueError):
             await create_code_proposal(provider, self.request())
+
+    async def test_large_workspace_is_reduced_before_calling_provider(self):
+        provider = FakeProvider({
+            "summary": "Update the app entry point",
+            "changes": [{
+                "path": "src/main.py",
+                "rationale": "Implement the requested change.",
+                "content": "print('updated')\\n",
+            }],
+        })
+        files = [
+            {"path": "README.md", "content": "# Project\\n"},
+            {"path": "src/main.py", "content": "print('original')\\n"},
+        ]
+        files.extend(
+            {"path": f"docs/archive-{index}.txt", "content": "x" * 90_000}
+            for index in range(10)
+        )
+        request = CodeProposalRequest(
+            task="Update the app entry point",
+            files=files,
+            allow_new_files=False,
+        )
+        proposal = await create_code_proposal(provider, request)
+        self.assertEqual(proposal.changes[0].path, "src/main.py")
+        self.assertIn('"included_file_count": 2', provider.last_message)
+        self.assertIn("docs/archive-", provider.last_message)
+        self.assertLess(len(provider.last_message), 130_000)
 
     async def test_rejects_oversized_model_response(self):
         class OversizedProvider(FakeProvider):
