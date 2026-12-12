@@ -198,7 +198,7 @@ class MainActivity : Activity() {
 
     private fun renderBuild() {
         content.addView(label("Build with Dexter", 22f, textColor, true))
-        content.addView(label("Describe the project or feature. Choose a folder in Files; an empty folder can be built from scratch.", 13f, muted))
+        content.addView(label("Describe what to build and select a folder in Files. Tap Generate project files for actual code; Plan and Inspect are optional tools.", 13f, muted))
         content.addView(space(10))
         val task = EditText(this).apply {
             hint = "Example: Add touch controls to my Snake game..."
@@ -213,7 +213,7 @@ class MainActivity : Activity() {
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         buttons.addView(action("Plan", true) { runPlan() }, LinearLayout.LayoutParams(0, dp(46), 1f))
         buttons.addView(action("Inspect", false) { runInspect() }, LinearLayout.LayoutParams(0, dp(46), 1f))
-        buttons.addView(action("Generate code", true) { runProposal() }, LinearLayout.LayoutParams(0, dp(46), 1f))
+        buttons.addView(action("Generate project files", true) { runProposal() }, LinearLayout.LayoutParams(0, dp(46), 1f))
         content.addView(buttons)
         content.addView(space(6))
         content.addView(action("Run 5-specialist engineering review", false) { runTeamReview() })
