@@ -49,11 +49,11 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
             "changes": [{
                 "path": "src/main.py",
                 "rationale": "Create the application entry point.",
-                "content": "def main():\\n    print('Hello from Dexter')\\n\\nif __name__ == '__main__':\\n    main()\\n",
+                "content": "def main():\n    print('Hello from Dexter')\n\nif __name__ == '__main__':\n    main()\n",
             }, {
                 "path": "README.md",
                 "rationale": "Document how to run the starter project.",
-                "content": "# New project\\n\\nRun `python src/main.py`.\\n",
+                "content": "# New project\n\nRun `python src/main.py`.\n",
             }],
         })
         request = CodeProposalRequest(
