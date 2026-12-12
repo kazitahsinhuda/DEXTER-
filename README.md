@@ -10,7 +10,7 @@ Dexter is a personal AI chat and coding assistant. This repository now contains 
 - Choose a project folder or individual source files from your device.
 - Inspect the selected project files.
 - Ask Dexter to create a step-by-step plan.
-- Run a three-specialist review: Architect, Implementer, and Reviewer.
+- Run a five-pass engineering review: Architect, Platform Engineer, Implementer, QA & Test Engineer, and Security & Production Reviewer (five specialist passes using the configured model).
 - Generate code changes and view the exact diff before applying.
 - Approve or reject a proposal.
 - Apply approved changes to the selected Android document folder, including safe new files.
