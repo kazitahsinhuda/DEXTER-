@@ -176,6 +176,8 @@ class MainActivity : Activity() {
         }
         scroll.addView(list)
         content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        // Keep the newest message visible after initial load and every chat redraw.
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         val composerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
