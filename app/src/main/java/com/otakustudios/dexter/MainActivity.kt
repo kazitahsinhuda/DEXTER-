@@ -755,7 +755,7 @@ class MainActivity : Activity() {
     }
 
     private fun addMarkdownText(parent: LinearLayout, source: String) {
-        source.replace("\\r\\n", "\\n").split("\\n").forEach { raw ->
+        source.replace("\r\n", "\n").split("\\n").forEach { raw ->
             val line = raw.trimEnd()
             if (line.isBlank()) {
                 parent.addView(space(5))
