@@ -122,6 +122,10 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "cannot generate real code"):
             await create_code_proposal(provider, self.request())
 
+    def test_empty_snapshot_requires_new_file_permission(self):
+        with self.assertRaisesRegex(ValidationError, "allow_new_files"):
+            CodeProposalRequest(task="Create a project", files=[], allow_new_files=False)
+
     def test_rejects_duplicate_paths_and_large_snapshots(self):
         with self.assertRaises(ValidationError):
             CodeProposalRequest(task="Change it", files=[
