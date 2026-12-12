@@ -7,9 +7,11 @@ from dexter.agent.proposal import CodeProposalRequest
 
 
 ROLES = [
-    ("Architect", "Design the smallest sound architecture. Identify components, data flow, and interfaces."),
-    ("Implementer", "Plan a practical implementation in ordered steps. Be concrete about files and code responsibilities."),
-    ("Reviewer", "Independently challenge the approach. Identify bugs, security risks, edge cases, and tests that should be run."),
+    ("Architect", "Design the end-to-end architecture. Identify platform/engine, modules, data flow, interfaces, dependencies, milestones, and acceptance criteria."),
+    ("Platform Engineer", "Check target-device and runtime reality. For Android inspect SDK/lifecycle/permissions/storage/network/performance; for PC games inspect engine/toolchain/input/rendering/physics/asset pipeline. Flag incompatible assumptions."),
+    ("Implementer", "Turn the task into a complete multi-file implementation plan. Specify responsibilities, integration points, state/data contracts, error paths, and the smallest coherent vertical slice."),
+    ("QA & Test Engineer", "Create concrete functional, regression, edge-case, performance, and compatibility tests. Separate tests that can actually run from those requiring unavailable tools or hardware."),
+    ("Security & Production Reviewer", "Challenge trust boundaries, secrets, file paths, permissions, data handling, failure recovery, maintainability, and production-readiness claims. Give blocking issues first."),
 ]
 
 
