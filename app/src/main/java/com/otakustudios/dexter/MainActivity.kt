@@ -25,6 +25,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
@@ -295,7 +296,7 @@ class MainActivity : Activity() {
             showChatHistory()
             true
         }
-        menu.menu.add("Tone").setOnMenuItemClickListener { showToneSettings(); true }
+        menu.menu.add("Tone  •  Friend / Polished").setOnMenuItemClickListener { showToneSettings(); true }
         menu.menu.add("Start History lesson").setOnMenuItemClickListener {
             tab = "Chat"
             render()
@@ -316,21 +317,45 @@ class MainActivity : Activity() {
 
     private fun showToneSettings() {
         val prefs = getSharedPreferences("dexter", MODE_PRIVATE)
-        val options = arrayOf("Everyday", "Polished")
-        val selected = if (prefs.getString("chat_tone", "everyday") == "polished") 1 else 0
-        var dialog: AlertDialog? = null
-        dialog = AlertDialog.Builder(this)
-            .setTitle("Tone")
-            .setMessage("Choose how Dexter speaks.")
-            .setSingleChoiceItems(options, selected) { _, which ->
-                val value = if (which == 1) "polished" else "everyday"
-                prefs.edit().putString("chat_tone", value).apply()
-                dialog?.dismiss()
-                toast(if (which == 1) "Polished tone enabled." else "Everyday tone enabled.")
+        val isPolished = prefs.getString("chat_tone", "everyday") == "polished"
+
+        val modeLabel = TextView(this).apply {
+            text = if (isPolished) "Polished mode • clean language" else "Friend mode • relaxed, natural banter"
+            textSize = 13f
+            setTextColor(muted)
+            setPadding(dp(14), dp(2), dp(14), dp(12))
+        }
+        val toneSwitch = Switch(this).apply {
+            isChecked = isPolished
+            text = "Polished tone"
+            textSize = 15f
+            setTextColor(textColor)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        val switchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = rounded(panel2, 14)
+            addView(toneSwitch, LinearLayout.LayoutParams(-1, -2))
+            addView(modeLabel)
+        }
+        toneSwitch.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putString("chat_tone", if (checked) "polished" else "everyday").apply()
+            modeLabel.text = if (checked) {
+                "Polished mode • clean language, no swearing"
+            } else {
+                "Friend mode • slang, jokes and occasional swearing"
             }
-            .setNegativeButton("Close", null)
-            .create()
-        dialog.show()
+            toast(if (checked) "Polished mode ON" else "Friend mode ON")
+        }
+        switchRow.setOnClickListener { toneSwitch.isChecked = !toneSwitch.isChecked }
+
+        AlertDialog.Builder(this)
+            .setTitle("Dexter's tone")
+            .setMessage("Choose how Dexter talks. This setting stays saved.")
+            .setView(switchRow)
+            .setPositiveButton("Done", null)
+            .show()
     }
 
     private fun sendChat() {
