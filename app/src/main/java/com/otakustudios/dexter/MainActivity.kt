@@ -97,12 +97,23 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(12), dp(14), dp(12))
             setBackgroundColor(0xFF171717.toInt())
         }
-        val brand = TextView(this).apply {
-            text = "◈  Dexter"
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val brandMark = ImageView(this).apply {
+            setImageResource(R.drawable.ic_launcher_foreground)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        brand.addView(brandMark, LinearLayout.LayoutParams(dp(34), dp(34)))
+        val brandName = TextView(this).apply {
+            text = "Dexter"
             textSize = 21f
             setTextColor(textColor)
             typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(9), 0, 0, 0)
         }
+        brand.addView(brandName)
         top.addView(brand, LinearLayout.LayoutParams(0, dp(42), 1f))
         status = TextView(this).apply {
             text = "● Not connected"
