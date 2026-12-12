@@ -12,8 +12,10 @@ class FakeProvider:
 
     def __init__(self, payload):
         self.payload = payload
+        self.last_message = ""
 
     async def reply(self, message, history):
+        self.last_message = message
         return json.dumps(self.payload)
 
 
