@@ -1,4 +1,5 @@
 from pathlib import PurePosixPath
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -6,6 +7,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     conversation_id: str | None = None
+    tone: Literal["everyday", "polished"] = "everyday"
 
 
 class ChatResponse(BaseModel):
