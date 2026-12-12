@@ -198,7 +198,7 @@ class MainActivity : Activity() {
 
     private fun renderBuild() {
         content.addView(label("Build with Dexter", 22f, textColor, true))
-        content.addView(label("Describe the project or feature. Choose a folder in Files; an empty folder can be built from scratch.", 13f, muted))
+        content.addView(label("Select a folder in Files, then generate a reviewable code proposal. Review it and tap Approve & apply changes to write files; Plan and Inspect are optional.", 13f, muted))
         content.addView(space(10))
         val task = EditText(this).apply {
             hint = "Example: Add touch controls to my Snake game..."
@@ -213,7 +213,7 @@ class MainActivity : Activity() {
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         buttons.addView(action("Plan", true) { runPlan() }, LinearLayout.LayoutParams(0, dp(46), 1f))
         buttons.addView(action("Inspect", false) { runInspect() }, LinearLayout.LayoutParams(0, dp(46), 1f))
-        buttons.addView(action("Generate code", true) { runProposal() }, LinearLayout.LayoutParams(0, dp(46), 1f))
+        buttons.addView(action("Generate code proposal", true) { runProposal() }, LinearLayout.LayoutParams(0, dp(46), 1f))
         content.addView(buttons)
         content.addView(space(6))
         content.addView(action("Run 5-specialist engineering review", false) { runTeamReview() })
@@ -512,7 +512,7 @@ class MainActivity : Activity() {
         projectFiles.values.forEach { files.put(JSONObject().put("path", it.name).put("content", it.source)) }
         val body = JSONObject().put("task", task).put("project_name", "My project").put("files", files).put("allow_new_files", projectTreeUri != null)
         request("POST", "/v1/agent/propose", body) { result, error ->
-            if (error != null) toast("Code generation failed: " + error)
+            if (error != null) showErrorDialog("Build request failed", error)
             else {
                 proposal = result
                 snapshotAtProposal.clear()
@@ -1023,5 +1023,25 @@ class MainActivity : Activity() {
         setColor(color); cornerRadius = dp(radius).toFloat()
     }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun showErrorDialog(title: String, details: String) {
+        val message = TextView(this).apply {
+            text = details
+            textSize = 14f
+            setTextColor(textColor)
+            setTextIsSelectable(true)
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(message)
+            .setNeutralButton("Copy details") { _, _ ->
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Dexter error details", details))
+                toast("Full error copied.")
+            }
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
     private fun toast(value: String) = android.widget.Toast.makeText(this, value, android.widget.Toast.LENGTH_LONG).show()
 }

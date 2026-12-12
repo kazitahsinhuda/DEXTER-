@@ -4,6 +4,7 @@ import unittest
 from pydantic import ValidationError
 
 from dexter.agent.proposal import CodeProposalRequest, create_code_proposal
+from dexter.providers.openai_compatible import build_system_prompt
 
 
 class FakeProvider:
@@ -138,6 +139,40 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("docs/archive-", provider.last_message)
         self.assertLess(len(provider.last_message), 130_000)
 
+    async def test_retries_provider_413_with_smaller_context(self):
+        class RetryingProvider(FakeProvider):
+            def __init__(self, payload):
+                super().__init__(payload)
+                self.prompt_sizes = []
+
+            async def reply(self, message, history):
+                self.prompt_sizes.append(len(message))
+                if len(self.prompt_sizes) < 3:
+                    raise RuntimeError("upstream rejected request (HTTP 413)")
+                return json.dumps(self.payload)
+
+        provider = RetryingProvider({
+            "summary": "Update the entry point",
+            "changes": [{
+                "path": "main.py",
+                "rationale": "Apply the requested change.",
+                "content": "print('updated')\\n",
+            }],
+        })
+        request = CodeProposalRequest(
+            task="Update the entry point",
+            files=[
+                {"path": "main.py", "content": "print('old')\\n"},
+                {"path": "docs/large-a.txt", "content": "a" * 20_000},
+                {"path": "docs/large-b.txt", "content": "b" * 20_000},
+            ],
+        )
+        proposal = await create_code_proposal(provider, request)
+        self.assertEqual(proposal.changes[0].path, "main.py")
+        self.assertEqual(len(provider.prompt_sizes), 3)
+        self.assertGreater(provider.prompt_sizes[0], provider.prompt_sizes[1])
+        self.assertGreater(provider.prompt_sizes[1], provider.prompt_sizes[2])
+
     async def test_rejects_oversized_model_response(self):
         class OversizedProvider(FakeProvider):
             async def reply(self, message, history):
@@ -204,6 +239,53 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("not merely plan", provider.prompt)
         self.assertIn("Do not ask", provider.prompt)
         self.assertIn("complete, runnable first version", provider.prompt)
+
+
+    async def test_chat_request_sends_capability_boundary_to_provider(self):
+        from unittest.mock import patch
+        from dexter.providers.openai_compatible import OpenAICompatibleProvider
+
+        class FakeResponse:
+            status_code = 200
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"choices": [{"message": {"content": "Open Build to generate the project."}}]}
+
+        class FakeAsyncClient:
+            def __init__(self):
+                self.request_payload = None
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def post(self, url, headers, json):
+                self.request_payload = json
+                return FakeResponse()
+
+        fake_client = FakeAsyncClient()
+        provider = OpenAICompatibleProvider(
+            base_url="https://provider.example/v1",
+            api_key="test-key",
+            model="test-model",
+        )
+        with patch("dexter.providers.openai_compatible.httpx.AsyncClient", return_value=fake_client):
+            reply = await provider.reply("Go ahead and build it.", [])
+
+        self.assertEqual(reply, "Open Build to generate the project.")
+        messages = fake_client.request_payload["messages"]
+        self.assertEqual(messages[-1], {"role": "user", "content": "Go ahead and build it."})
+        system_prompt = messages[0]["content"]
+        self.assertIn("Normal Chat can discuss, design, explain", system_prompt)
+        self.assertIn("do not produce a giant fake", system_prompt)
+        self.assertIn("do not repeat the outline or ask for approval again", system_prompt)
+        self.assertIn("Build > Generate project files", system_prompt)
+        self.assertIn("A code proposal is not a ZIP or a built APK", system_prompt)
 
 
 if __name__ == "__main__":
