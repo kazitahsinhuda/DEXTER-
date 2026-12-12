@@ -4,6 +4,7 @@ import unittest
 from pydantic import ValidationError
 
 from dexter.agent.proposal import CodeProposalRequest, create_code_proposal
+from dexter.providers.openai_compatible import build_system_prompt
 
 
 class FakeProvider:
@@ -204,6 +205,15 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("not merely plan", provider.prompt)
         self.assertIn("Do not ask", provider.prompt)
         self.assertIn("complete, runnable first version", provider.prompt)
+
+
+    def test_chat_does_not_promise_to_create_files_or_repeat_approval(self):
+        prompt = build_system_prompt()
+        self.assertIn("Normal Chat can discuss, design, explain", prompt)
+        self.assertIn("do not produce a giant fake", prompt)
+        self.assertIn("do not repeat the outline or ask for approval again", prompt)
+        self.assertIn("Generate project files", prompt)
+        self.assertIn("A code proposal is not a ZIP or a built APK", prompt)
 
 
 if __name__ == "__main__":
