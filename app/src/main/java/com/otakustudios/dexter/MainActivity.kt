@@ -285,6 +285,20 @@ class MainActivity : Activity() {
             render()
             true
         }
+        menu.menu.add("Start History lesson").setOnMenuItemClickListener {
+            tab = "Chat"
+            render()
+            composer?.setText("Teach me WBBSE Class 10 History from the beginning. First check which chapter and textbook I'm using if the syllabus is uncertain. Explain it like a story in simple language, then give a short timeline, exam-important points, and quiz me one question at a time.")
+            composer?.setSelection(composer?.text?.length ?: 0)
+            true
+        }
+        menu.menu.add("Debug my code").setOnMenuItemClickListener {
+            tab = "Chat"
+            render()
+            composer?.setText("Help me debug this. First identify my device, operating system, language, and runtime from the details I provide. Ask for the exact error and relevant code if missing. Explain the cause, then give the smallest complete reliable fix. Don't assume desktop Python tools work on Android or QPython.")
+            composer?.setSelection(composer?.text?.length ?: 0)
+            true
+        }
         menu.menu.add("Server settings").setOnMenuItemClickListener { showSettings(); true }
         menu.show()
     }
